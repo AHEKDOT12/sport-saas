@@ -147,6 +147,30 @@
   {% endif %}
 
   <section class="app-card content-section">
+    <h2 class="section-title">Посещаемость</h2>
+    <div class="info-grid">
+      <article class="mini-card">
+        <p class="mini-label">Процент</p>
+        <h3 class="mini-value">
+          {{ attendance_summary.attendance_percent }}%
+        </h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Посещения</p>
+        <h3 class="mini-value">
+          {{ attendance_summary.attended_count }}
+        </h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Пропуски без причины</p>
+        <h3 class="mini-value">
+          {{ attendance_summary.unexplained_absences }}
+        </h3>
+      </article>
+    </div>
+  </section>
+
+  <section class="app-card content-section">
     <h2 class="section-title">Карточка спортсмена</h2>
 
     <div class="info-grid">

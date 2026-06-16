@@ -1,16 +1,19 @@
 from django import forms
 from django.contrib.auth.models import User
+from django.db.models import Q
 
 from organizations.models import Branch, OrganizationMember, OrganizationSport
 
 from .sport_services import add_sport_fields
 from .models import (
     Achievement,
+    Attendance,
     Group,
     PointEvent,
     Profile,
     Student,
     StudentAchievement,
+    TrainingSession,
 )
 
 
@@ -150,6 +153,133 @@ class PointEventForm(forms.ModelForm):
             raise forms.ValidationError('Нельзя начислить 0 очков.')
 
         return points
+
+
+class TrainingSessionForm(forms.ModelForm):
+    class Meta:
+        model = TrainingSession
+        fields = (
+            'group',
+            'scheduled_at',
+            'duration_minutes',
+            'topic',
+            'notes',
+            'status',
+        )
+        labels = {
+            'group': 'Группа',
+            'scheduled_at': 'Дата и время',
+            'duration_minutes': 'Длительность, мин',
+            'topic': 'Тема',
+            'notes': 'Заметки',
+            'status': 'Статус',
+        }
+        widgets = {
+            'group': forms.Select(attrs={'class': 'form-input'}),
+            'scheduled_at': forms.DateTimeInput(
+                attrs={
+                    'class': 'form-input',
+                    'type': 'datetime-local',
+                },
+                format='%Y-%m-%dT%H:%M',
+            ),
+            'duration_minutes': forms.NumberInput(
+                attrs={
+                    'class': 'form-input',
+                    'min': 1,
+                }
+            ),
+            'topic': forms.TextInput(attrs={'class': 'form-input'}),
+            'notes': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 4,
+                }
+            ),
+            'status': forms.Select(attrs={'class': 'form-input'}),
+        }
+
+    def __init__(self, *args, organization=None, coach=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['scheduled_at'].input_formats = ['%Y-%m-%dT%H:%M']
+        self.fields['group'].queryset = Group.objects.none()
+
+        if organization is not None and coach is not None:
+            self.fields['group'].queryset = (
+                Group.objects
+                .filter(organization=organization)
+                .filter(
+                    Q(coach=coach)
+                    | Q(additional_trainers=coach)
+                )
+                .select_related('branch', 'organization_sport')
+                .distinct()
+            )
+
+    def clean_duration_minutes(self):
+        duration_minutes = self.cleaned_data.get('duration_minutes')
+
+        if duration_minutes is None or duration_minutes < 1:
+            raise forms.ValidationError('Укажи длительность занятия.')
+
+        return duration_minutes
+
+
+class AttendanceBulkForm(forms.Form):
+    def __init__(self, *args, session=None, athletes=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.session = session
+        self.athletes = list(athletes or [])
+        self.rows = []
+
+        for athlete in self.athletes:
+            attendance = getattr(athlete, 'session_attendance', None)
+            status_initial = Attendance.STATUS_UNMARKED
+            comment_initial = ''
+
+            if attendance is not None:
+                status_initial = attendance.status
+                comment_initial = attendance.comment
+
+            status_field_name = f'status_{athlete.id}'
+            comment_field_name = f'comment_{athlete.id}'
+
+            self.fields[status_field_name] = forms.ChoiceField(
+                label=f'{athlete.first_name} {athlete.last_name}',
+                choices=Attendance.STATUS_CHOICES,
+                initial=status_initial,
+                widget=forms.Select(attrs={'class': 'form-input'}),
+            )
+            self.fields[comment_field_name] = forms.CharField(
+                label='Комментарий',
+                required=False,
+                initial=comment_initial,
+                widget=forms.TextInput(attrs={'class': 'form-input'}),
+            )
+            self.rows.append(
+                {
+                    'athlete': athlete,
+                    'status_field': self[status_field_name],
+                    'comment_field': self[comment_field_name],
+                }
+            )
+
+    def get_attendance_updates(self):
+        updates = []
+
+        for athlete in self.athletes:
+            updates.append(
+                {
+                    'athlete': athlete,
+                    'status': self.cleaned_data[f'status_{athlete.id}'],
+                    'comment': self.cleaned_data.get(
+                        f'comment_{athlete.id}',
+                        '',
+                    ),
+                }
+            )
+
+        return updates
 
 
 class StudentAchievementForm(forms.ModelForm):

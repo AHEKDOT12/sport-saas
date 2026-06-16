@@ -19,12 +19,14 @@ from .services import (
     create_point_event,
     create_student_for_group,
     delete_point_event,
+    get_athlete_attendance_summary,
     get_coach_group_or_404,
     get_coach_organization_or_404,
     get_coach_point_event_or_404,
     get_coach_student_achievement_or_404,
     get_coach_student_or_404,
     get_default_organization_for_user,
+    get_group_attendance_summary,
     get_group_rating,
     get_group_students_by_name,
     get_rank_info,
@@ -241,6 +243,7 @@ def coach_group_detail(request, group_id, organization_slug=None):
             'group': group,
             'students_with_rank': students_with_rank,
             'active_sort': active_sort,
+            'attendance_summary': get_group_attendance_summary(group),
         }
     )
 
@@ -325,6 +328,7 @@ def coach_student_detail(request, student_id, organization_slug=None):
             'rank_info': rank_info,
             'place': place,
             'sport_summary': sport_summary,
+            'attendance_summary': get_athlete_attendance_summary(student),
         }
     )
 
@@ -395,6 +399,9 @@ def student_password_change(request, student_id, organization_slug=None):
             'user',
         ),
     )
+
+    if student.user is None:
+        raise Http404
 
     if request.method == 'POST':
         form = StudentPasswordChangeForm(request.POST)
@@ -735,6 +742,7 @@ def student_my_profile(request, organization_slug=None):
             'rank_info': rank_info,
             'place': place,
             'sport_summary': sport_summary,
+            'attendance_summary': get_athlete_attendance_summary(student),
         }
     )
 

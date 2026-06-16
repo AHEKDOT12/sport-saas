@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import session_views, views
 
 app_name = 'dojo'
 
@@ -32,6 +32,36 @@ urlpatterns = [
         'coach/groups/<int:group_id>/students/create/',
         views.student_create,
         name='student_create'
+    ),
+    path(
+        'coach/groups/<int:group_id>/sessions/',
+        session_views.training_session_list,
+        name='training_session_list',
+    ),
+    path(
+        'coach/groups/<int:group_id>/sessions/create/',
+        session_views.training_session_create,
+        name='training_session_create',
+    ),
+    path(
+        'coach/sessions/<int:session_id>/',
+        session_views.training_session_detail,
+        name='training_session_detail',
+    ),
+    path(
+        'coach/sessions/<int:session_id>/edit/',
+        session_views.training_session_edit,
+        name='training_session_edit',
+    ),
+    path(
+        'coach/sessions/<int:session_id>/cancel/',
+        session_views.training_session_cancel,
+        name='training_session_cancel',
+    ),
+    path(
+        'coach/sessions/<int:session_id>/attendance/',
+        session_views.training_session_attendance,
+        name='training_session_attendance',
     ),
     path(
         'coach/students/<int:student_id>/',

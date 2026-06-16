@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Посещаемость — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Посещаемость</p>
+      <h1 class="screen-title">
+        {{ session.scheduled_at|date:"d.m.Y H:i" }}
+      </h1>
+      <p class="group-meta">
+        {{ group.name }}
+      </p>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% url 'dojo:training_session_detail' organization.slug session.id %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="app-card">
+    <form method="post" class="app-form">
+      {% csrf_token %}
+
+      {% for row in attendance_rows %}
+        <div class="form-group">
+          <label class="form-label" for="{{ row.status_field.id_for_label }}">
+            {{ row.athlete.first_name }} {{ row.athlete.last_name }}
+          </label>
+          {{ row.status_field }}
+          {{ row.comment_field }}
+        </div>
+      {% empty %}
+        <p class="app-subtitle">
+          В группе нет активных спортсменов.
+        </p>
+      {% endfor %}
+
+      <button class="app-button" type="submit">
+        Сохранить посещаемость
+      </button>
+    </form>
+  </section>
+{% endblock %}

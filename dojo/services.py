@@ -1,18 +1,22 @@
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Sum
+from django.db import transaction
+from django.db.models import Count, Prefetch, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from organizations.models import Organization, OrganizationMember
 
 from .models import (
+    Attendance,
     AthleteGroupMembership,
     Group,
     PointEvent,
     Profile,
     Student,
     StudentAchievement,
+    TrainingSession,
 )
 from .sport_services import (
     build_student_sport_data,
@@ -200,6 +204,235 @@ def get_coach_student_achievement_or_404(
             student__organization=organization,
             student__group__organization=organization,
         ).distinct(),
+    )
+
+
+def get_coach_training_session_or_404(
+    user,
+    organization,
+    session_id,
+    queryset=None,
+):
+    queryset = queryset or TrainingSession.objects
+
+    return get_object_or_404(
+        queryset.filter(
+            Q(group__coach=user) | Q(group__additional_trainers=user),
+            id=session_id,
+            organization=organization,
+            group__organization=organization,
+        ).distinct(),
+    )
+
+
+def validate_group_coach_access(group, coach, organization):
+    if group.organization_id != organization.id:
+        raise Http404
+
+    if not (
+        group.coach_id == coach.id
+        or group.additional_trainers.filter(id=coach.id).exists()
+    ):
+        raise PermissionDenied
+
+
+def validate_session_scope(session):
+    if session.group.organization_id != session.organization_id:
+        raise PermissionDenied
+
+
+def validate_athlete_group_membership(athlete, group):
+    if athlete.organization_id != group.organization_id:
+        raise PermissionDenied
+
+    is_active_member = AthleteGroupMembership.objects.filter(
+        athlete=athlete,
+        group=group,
+        is_active=True,
+    ).exists()
+
+    if not is_active_member:
+        raise PermissionDenied
+
+
+def create_training_session(organization, coach, cleaned_data):
+    group = cleaned_data['group']
+    validate_group_coach_access(group, coach, organization)
+
+    return TrainingSession.objects.create(
+        organization=organization,
+        group=group,
+        coach=coach,
+        scheduled_at=cleaned_data['scheduled_at'],
+        duration_minutes=cleaned_data['duration_minutes'],
+        topic=cleaned_data.get('topic', ''),
+        notes=cleaned_data.get('notes', ''),
+        status=cleaned_data.get(
+            'status',
+            TrainingSession.STATUS_SCHEDULED,
+        ),
+    )
+
+
+def update_training_session(session, coach, cleaned_data):
+    group = cleaned_data['group']
+    validate_group_coach_access(group, coach, session.organization)
+
+    session.group = group
+    session.coach = coach
+    session.organization = group.organization
+    session.scheduled_at = cleaned_data['scheduled_at']
+    session.duration_minutes = cleaned_data['duration_minutes']
+    session.topic = cleaned_data.get('topic', '')
+    session.notes = cleaned_data.get('notes', '')
+    session.status = cleaned_data['status']
+    session.save()
+
+    return session
+
+
+def cancel_training_session(session):
+    validate_session_scope(session)
+    session.status = TrainingSession.STATUS_CANCELLED
+    session.save(update_fields=['status'])
+
+    return session
+
+
+def get_session_attendance_athletes(session):
+    attendance_queryset = Attendance.objects.filter(
+        session=session,
+    ).select_related('marked_by')
+
+    athletes = list(
+        Student.objects
+        .filter(
+            organization=session.organization,
+            group_memberships__group=session.group,
+            group_memberships__is_active=True,
+        )
+        .prefetch_related(
+            Prefetch(
+                'attendances',
+                queryset=attendance_queryset,
+                to_attr='current_session_attendances',
+            )
+        )
+        .distinct()
+        .order_by('first_name', 'last_name')
+    )
+
+    for athlete in athletes:
+        attendances = athlete.current_session_attendances
+        athlete.session_attendance = attendances[0] if attendances else None
+
+    return athletes
+
+
+def save_session_attendance(session, coach, attendance_updates):
+    validate_session_scope(session)
+    now = timezone.now()
+
+    with transaction.atomic():
+        for update in attendance_updates:
+            athlete = update['athlete']
+            validate_athlete_group_membership(athlete, session.group)
+
+            attendance, created = Attendance.objects.get_or_create(
+                session=session,
+                athlete=athlete,
+                defaults={
+                    'status': update['status'],
+                    'comment': update.get('comment', ''),
+                    'marked_by': coach,
+                    'marked_at': now,
+                },
+            )
+
+            if created:
+                continue
+
+            attendance.status = update['status']
+            attendance.comment = update.get('comment', '')
+            attendance.marked_by = coach
+            attendance.marked_at = now
+            attendance.save(
+                update_fields=[
+                    'status',
+                    'comment',
+                    'marked_by',
+                    'marked_at',
+                ]
+            )
+
+    return session
+
+
+def summarize_attendance(attendance_queryset):
+    counts = {
+        Attendance.STATUS_PRESENT: 0,
+        Attendance.STATUS_ABSENT: 0,
+        Attendance.STATUS_EXCUSED: 0,
+        Attendance.STATUS_LATE: 0,
+        Attendance.STATUS_EXEMPT: 0,
+        Attendance.STATUS_UNMARKED: 0,
+    }
+
+    for row in attendance_queryset.values('status').annotate(total=Count('id')):
+        counts[row['status']] = row['total']
+
+    attended_count = (
+        counts[Attendance.STATUS_PRESENT]
+        + counts[Attendance.STATUS_LATE]
+    )
+    considered_count = attended_count + counts[Attendance.STATUS_ABSENT]
+
+    if considered_count:
+        attendance_percent = round(attended_count / considered_count * 100)
+    else:
+        attendance_percent = 0
+
+    return {
+        'present': counts[Attendance.STATUS_PRESENT],
+        'late': counts[Attendance.STATUS_LATE],
+        'absent': counts[Attendance.STATUS_ABSENT],
+        'excused': counts[Attendance.STATUS_EXCUSED],
+        'exempt': counts[Attendance.STATUS_EXEMPT],
+        'unmarked': counts[Attendance.STATUS_UNMARKED],
+        'attended_count': attended_count,
+        'considered_count': considered_count,
+        'unexplained_absences': counts[Attendance.STATUS_ABSENT],
+        'attendance_percent': attendance_percent,
+    }
+
+
+def get_session_attendance_summary(session):
+    return summarize_attendance(
+        Attendance.objects.filter(
+            session=session,
+            athlete__organization=session.organization,
+        )
+    )
+
+
+def get_group_attendance_summary(group):
+    return summarize_attendance(
+        Attendance.objects.filter(
+            session__group=group,
+            session__organization=group.organization,
+            session__status=TrainingSession.STATUS_COMPLETED,
+            athlete__organization=group.organization,
+        )
+    )
+
+
+def get_athlete_attendance_summary(athlete):
+    return summarize_attendance(
+        Attendance.objects.filter(
+            athlete=athlete,
+            session__organization=athlete.organization,
+            session__status=TrainingSession.STATUS_COMPLETED,
+        )
     )
 
 

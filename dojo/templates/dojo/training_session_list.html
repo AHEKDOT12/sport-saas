@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Занятия — {{ group.name }} — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Занятия</p>
+      <h1 class="screen-title">
+        {{ group.name }}
+      </h1>
+      <p class="group-meta">
+        {{ attendance_summary.attendance_percent }}% посещаемости ·
+        {{ attendance_summary.unexplained_absences }} пропусков без причины
+      </p>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% url 'dojo:coach_group_detail' organization.slug group.id %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="action-panel">
+    <a
+      class="app-button"
+      href="{% url 'dojo:training_session_create' organization.slug group.id %}"
+    >
+      Создать занятие
+    </a>
+  </section>
+
+  <section class="card-list">
+    {% for session in sessions %}
+      <a
+        class="student-card student-card-link"
+        href="{% url 'dojo:training_session_detail' organization.slug session.id %}"
+      >
+        <div class="student-main">
+          <div>
+            <h2 class="student-name">
+              {{ session.scheduled_at|date:"d.m.Y H:i" }}
+            </h2>
+            <p class="student-meta">
+              {{ session.get_status_display }} · {{ session.duration_minutes }} мин
+              {% if session.topic %} · {{ session.topic }}{% endif %}
+            </p>
+          </div>
+        </div>
+      </a>
+    {% empty %}
+      <article class="app-card">
+        <h2 class="section-title">Занятий пока нет</h2>
+        <p class="app-subtitle">
+          Создай первое занятие для этой группы.
+        </p>
+      </article>
+    {% endfor %}
+  </section>
+{% endblock %}

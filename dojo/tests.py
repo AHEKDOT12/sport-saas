@@ -1,6 +1,8 @@
 from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from organizations.models import (
     Branch,
@@ -13,13 +15,16 @@ from organizations.models import (
 from .forms import StudentAchievementForm
 from .models import (
     Achievement,
+    Attendance,
     AthleteGroupMembership,
     Group,
     PointEvent,
     Profile,
     Student,
     StudentAchievement,
+    TrainingSession,
 )
+from .services import get_group_attendance_summary, save_session_attendance
 
 
 class DojoTenantAccessTests(TestCase):
@@ -516,3 +521,367 @@ class DojoMultiSportCreationTests(TestCase):
         )
 
         self.assertEqual(student.group_memberships.filter(is_active=True).count(), 2)
+
+
+class DojoTrainingSessionAttendanceTests(TestCase):
+    def setUp(self):
+        self.coach_a = self.create_user('attendance-coach-a')
+        self.coach_b = self.create_user('attendance-coach-b')
+        self.coach_without_group = self.create_user('attendance-free-coach')
+        self.student_user_a = self.create_user('attendance-student-a')
+        self.student_user_b = self.create_user('attendance-student-b')
+
+        self.organization_a = self.create_organization(
+            'Attendance A',
+            'attendance-a',
+            self.coach_a,
+        )
+        self.organization_b = self.create_organization(
+            'Attendance B',
+            'attendance-b',
+            self.coach_b,
+        )
+        self.judo = self.create_sport('judo', 'Дзюдо')
+        self.organization_sport_a = self.create_organization_sport(
+            self.organization_a,
+            self.judo,
+        )
+        self.organization_sport_b = self.create_organization_sport(
+            self.organization_b,
+            self.judo,
+        )
+        self.branch_a = Branch.objects.create(
+            organization=self.organization_a,
+            name='Branch A',
+        )
+        self.branch_b = Branch.objects.create(
+            organization=self.organization_b,
+            name='Branch B',
+        )
+
+        self.create_profile(
+            self.coach_a,
+            Profile.ROLE_COACH,
+            self.organization_a,
+            OrganizationMember.ROLE_OWNER,
+        )
+        self.create_profile(
+            self.coach_b,
+            Profile.ROLE_COACH,
+            self.organization_b,
+            OrganizationMember.ROLE_OWNER,
+        )
+        self.create_profile(
+            self.coach_without_group,
+            Profile.ROLE_COACH,
+            self.organization_a,
+            OrganizationMember.ROLE_COACH,
+        )
+
+        self.group_a = Group.objects.create(
+            name='Attendance Group A',
+            organization=self.organization_a,
+            branch=self.branch_a,
+            organization_sport=self.organization_sport_a,
+            coach=self.coach_a,
+        )
+        self.group_b = Group.objects.create(
+            name='Attendance Group B',
+            organization=self.organization_b,
+            branch=self.branch_b,
+            organization_sport=self.organization_sport_b,
+            coach=self.coach_b,
+        )
+        self.student_a = self.create_student(
+            self.student_user_a,
+            self.organization_a,
+            self.group_a,
+            'Student',
+            'A',
+        )
+        self.second_student_a = Student.objects.create(
+            group=self.group_a,
+            organization=self.organization_a,
+            first_name='Second',
+            last_name='A',
+            age=13,
+            belt=Student.BELT_WHITE,
+            sport_data={'belt': Student.BELT_WHITE},
+        )
+        AthleteGroupMembership.objects.create(
+            athlete=self.second_student_a,
+            group=self.group_a,
+            is_active=True,
+        )
+        self.student_b = self.create_student(
+            self.student_user_b,
+            self.organization_b,
+            self.group_b,
+            'Student',
+            'B',
+        )
+        self.session_a = TrainingSession.objects.create(
+            organization=self.organization_a,
+            group=self.group_a,
+            coach=self.coach_a,
+            scheduled_at=timezone.now(),
+            duration_minutes=60,
+            topic='Ukemi',
+            status=TrainingSession.STATUS_COMPLETED,
+        )
+        self.session_b = TrainingSession.objects.create(
+            organization=self.organization_b,
+            group=self.group_b,
+            coach=self.coach_b,
+            scheduled_at=timezone.now(),
+            duration_minutes=60,
+            topic='Foreign',
+        )
+
+    def create_user(self, username):
+        return User.objects.create_user(
+            username=username,
+            password='password123',
+        )
+
+    def create_organization(self, name, slug, owner):
+        return Organization.objects.create(
+            name=name,
+            slug=slug,
+            owner=owner,
+        )
+
+    def create_sport(self, code, name):
+        sport, created = Sport.objects.get_or_create(
+            code=code,
+            defaults={'name': name},
+        )
+
+        return sport
+
+    def create_organization_sport(self, organization, sport):
+        return OrganizationSport.objects.create(
+            organization=organization,
+            sport=sport,
+            name=sport.name,
+        )
+
+    def create_profile(self, user, profile_role, organization, member_role):
+        Profile.objects.create(
+            user=user,
+            role=profile_role,
+            organization=organization,
+        )
+        OrganizationMember.objects.create(
+            organization=organization,
+            user=user,
+            role=member_role,
+        )
+
+    def create_student(self, user, organization, group, first_name, last_name):
+        self.create_profile(
+            user,
+            Profile.ROLE_STUDENT,
+            organization,
+            OrganizationMember.ROLE_ATHLETE,
+        )
+
+        student = Student.objects.create(
+            user=user,
+            group=group,
+            organization=organization,
+            first_name=first_name,
+            last_name=last_name,
+            age=12,
+            belt=Student.BELT_WHITE,
+            sport_data={'belt': Student.BELT_WHITE},
+        )
+        AthleteGroupMembership.objects.create(
+            athlete=student,
+            group=group,
+            is_active=True,
+        )
+
+        return student
+
+    def org_a_url(self, name, *args):
+        return reverse(
+            f'dojo:{name}',
+            args=(self.organization_a.slug, *args),
+        )
+
+    def session_form_data(self, group):
+        return {
+            'group': group.id,
+            'scheduled_at': timezone.now().strftime('%Y-%m-%dT%H:%M'),
+            'duration_minutes': 75,
+            'topic': 'Newaza',
+            'notes': 'Focus on escapes',
+            'status': TrainingSession.STATUS_SCHEDULED,
+        }
+
+    def test_coach_can_create_training_session_for_own_group(self):
+        self.client.force_login(self.coach_a)
+
+        response = self.client.post(
+            self.org_a_url('training_session_create', self.group_a.id),
+            self.session_form_data(self.group_a),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        session = TrainingSession.objects.get(topic='Newaza')
+        self.assertEqual(session.organization, self.organization_a)
+        self.assertEqual(session.group, self.group_a)
+        self.assertEqual(session.coach, self.coach_a)
+
+    def test_coach_without_group_access_cannot_create_session_for_group(self):
+        self.client.force_login(self.coach_without_group)
+
+        response = self.client.post(
+            self.org_a_url('training_session_create', self.group_a.id),
+            self.session_form_data(self.group_a),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(TrainingSession.objects.filter(topic='Newaza').exists())
+
+    def test_coach_cannot_access_foreign_training_session(self):
+        self.client.force_login(self.coach_a)
+
+        detail_response = self.client.get(
+            self.org_a_url('training_session_detail', self.session_b.id)
+        )
+        edit_response = self.client.post(
+            self.org_a_url('training_session_edit', self.session_b.id),
+            self.session_form_data(self.group_a),
+        )
+        cancel_response = self.client.post(
+            self.org_a_url('training_session_cancel', self.session_b.id)
+        )
+        attendance_response = self.client.post(
+            self.org_a_url('training_session_attendance', self.session_b.id)
+        )
+
+        self.session_b.refresh_from_db()
+        self.assertEqual(detail_response.status_code, 404)
+        self.assertEqual(edit_response.status_code, 404)
+        self.assertEqual(cancel_response.status_code, 404)
+        self.assertEqual(attendance_response.status_code, 404)
+        self.assertEqual(self.session_b.status, TrainingSession.STATUS_SCHEDULED)
+
+    def test_bulk_attendance_marks_only_group_members_transactionally(self):
+        self.client.force_login(self.coach_a)
+
+        response = self.client.post(
+            self.org_a_url('training_session_attendance', self.session_a.id),
+            {
+                f'status_{self.student_a.id}': Attendance.STATUS_PRESENT,
+                f'comment_{self.student_a.id}': 'On time',
+                f'status_{self.second_student_a.id}': Attendance.STATUS_LATE,
+                f'comment_{self.second_student_a.id}': 'Traffic',
+                f'status_{self.student_b.id}': Attendance.STATUS_ABSENT,
+                f'comment_{self.student_b.id}': 'Injected foreign athlete',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            Attendance.objects.filter(session=self.session_a).count(),
+            2,
+        )
+        self.assertFalse(
+            Attendance.objects.filter(
+                session=self.session_a,
+                athlete=self.student_b,
+            ).exists()
+        )
+        self.assertTrue(
+            Attendance.objects.filter(
+                session=self.session_a,
+                athlete=self.student_a,
+                status=Attendance.STATUS_PRESENT,
+                marked_by=self.coach_a,
+            ).exists()
+        )
+
+    def test_service_rejects_attendance_for_athlete_outside_session_group(self):
+        with self.assertRaises(PermissionDenied):
+            save_session_attendance(
+                self.session_a,
+                self.coach_a,
+                [
+                    {
+                        'athlete': self.student_b,
+                        'status': Attendance.STATUS_PRESENT,
+                        'comment': '',
+                    },
+                ],
+            )
+
+        self.assertFalse(
+            Attendance.objects.filter(
+                session=self.session_a,
+                athlete=self.student_b,
+            ).exists()
+        )
+
+    def test_attendance_summary_ignores_excused_and_exempt_as_unexplained(self):
+        third_student = Student.objects.create(
+            group=self.group_a,
+            organization=self.organization_a,
+            first_name='Third',
+            last_name='A',
+            age=14,
+            belt=Student.BELT_WHITE,
+            sport_data={'belt': Student.BELT_WHITE},
+        )
+        fourth_student = Student.objects.create(
+            group=self.group_a,
+            organization=self.organization_a,
+            first_name='Fourth',
+            last_name='A',
+            age=15,
+            belt=Student.BELT_WHITE,
+            sport_data={'belt': Student.BELT_WHITE},
+        )
+        for student in (third_student, fourth_student):
+            AthleteGroupMembership.objects.create(
+                athlete=student,
+                group=self.group_a,
+                is_active=True,
+            )
+
+        Attendance.objects.create(
+            session=self.session_a,
+            athlete=self.student_a,
+            status=Attendance.STATUS_PRESENT,
+            marked_by=self.coach_a,
+            marked_at=timezone.now(),
+        )
+        Attendance.objects.create(
+            session=self.session_a,
+            athlete=self.second_student_a,
+            status=Attendance.STATUS_ABSENT,
+            marked_by=self.coach_a,
+            marked_at=timezone.now(),
+        )
+        Attendance.objects.create(
+            session=self.session_a,
+            athlete=third_student,
+            status=Attendance.STATUS_EXCUSED,
+            marked_by=self.coach_a,
+            marked_at=timezone.now(),
+        )
+        Attendance.objects.create(
+            session=self.session_a,
+            athlete=fourth_student,
+            status=Attendance.STATUS_EXEMPT,
+            marked_by=self.coach_a,
+            marked_at=timezone.now(),
+        )
+
+        summary = get_group_attendance_summary(self.group_a)
+
+        self.assertEqual(summary['unexplained_absences'], 1)
+        self.assertEqual(summary['considered_count'], 2)
+        self.assertEqual(summary['attendance_percent'], 50)

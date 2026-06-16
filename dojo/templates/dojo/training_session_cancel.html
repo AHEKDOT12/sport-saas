@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Отменить занятие — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Отмена занятия</p>
+      <h1 class="screen-title">
+        {{ session.scheduled_at|date:"d.m.Y H:i" }}
+      </h1>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% url 'dojo:training_session_detail' organization.slug session.id %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="app-card">
+    <form method="post" class="app-form">
+      {% csrf_token %}
+      <p class="app-subtitle">
+        Занятие группы {{ group.name }} будет отмечено как отменённое.
+      </p>
+      <button class="app-button" type="submit">
+        Отменить занятие
+      </button>
+    </form>
+  </section>
+{% endblock %}

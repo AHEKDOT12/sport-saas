@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}
+  {{ page_title }} — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">{{ page_title }}</p>
+      <h1 class="screen-title">
+        {{ group.name }}
+      </h1>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% if session %}{% url 'dojo:training_session_detail' organization.slug session.id %}{% else %}{% url 'dojo:training_session_list' organization.slug group.id %}{% endif %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="app-card">
+    <form method="post" class="app-form">
+      {% csrf_token %}
+
+      {% for field in form %}
+        <div class="form-group">
+          <label class="form-label" for="{{ field.id_for_label }}">
+            {{ field.label }}
+          </label>
+
+          {{ field }}
+
+          {% for error in field.errors %}
+            <p class="form-error">
+              {{ error }}
+            </p>
+          {% endfor %}
+        </div>
+      {% endfor %}
+
+      <button class="app-button" type="submit">
+        {{ button_text }}
+      </button>
+    </form>
+  </section>
+{% endblock %}

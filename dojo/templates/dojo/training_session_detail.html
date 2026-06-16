@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Занятие — {{ group.name }} — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">{{ session.get_status_display }}</p>
+      <h1 class="screen-title">
+        {{ session.scheduled_at|date:"d.m.Y H:i" }}
+      </h1>
+      <p class="group-meta">
+        {{ group.name }} · {{ session.duration_minutes }} мин
+        {% if session.topic %} · {{ session.topic }}{% endif %}
+      </p>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% url 'dojo:training_session_list' organization.slug group.id %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="action-panel">
+    <a
+      class="app-button"
+      href="{% url 'dojo:training_session_attendance' organization.slug session.id %}"
+    >
+      Отметить посещаемость
+    </a>
+    <a
+      class="app-button"
+      href="{% url 'dojo:training_session_edit' organization.slug session.id %}"
+    >
+      Редактировать
+    </a>
+    <a
+      class="logout-link"
+      href="{% url 'dojo:training_session_cancel' organization.slug session.id %}"
+    >
+      Отменить
+    </a>
+  </section>
+
+  <section class="app-card">
+    <h2 class="section-title">Сводка</h2>
+    <p class="app-subtitle">
+      Присутствовали: {{ attendance_summary.attended_count }} ·
+      пропуски без причины: {{ attendance_summary.unexplained_absences }} ·
+      не отмечены: {{ attendance_summary.unmarked }}
+    </p>
+    {% if session.notes %}
+      <p class="app-subtitle">
+        {{ session.notes }}
+      </p>
+    {% endif %}
+  </section>
+
+  <section class="card-list">
+    {% for athlete in athletes %}
+      <article class="student-card">
+        <div class="student-main">
+          <div class="student-avatar">
+            {{ athlete.avatar_emoji }}
+          </div>
+
+          <div>
+            <h2 class="student-name">
+              {{ athlete.first_name }} {{ athlete.last_name }}
+            </h2>
+            <p class="student-meta">
+              {% if athlete.session_attendance %}
+                {{ athlete.session_attendance.get_status_display }}
+              {% else %}
+                Не отмечен
+              {% endif %}
+            </p>
+          </div>
+        </div>
+      </article>
+    {% empty %}
+      <article class="app-card">
+        <h2 class="section-title">В группе нет активных спортсменов</h2>
+      </article>
+    {% endfor %}
+  </section>
+{% endblock %}
