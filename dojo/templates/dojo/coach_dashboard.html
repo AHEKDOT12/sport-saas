@@ -19,7 +19,7 @@
   <section class="action-panel">
     <a
       class="app-button"
-      href="{% url 'dojo:group_create' %}"
+      href="{% url 'dojo:group_create' organization.slug %}"
     >
       Создать группу
     </a>
@@ -30,7 +30,7 @@
       <article class="group-card group-card-manage">
         <a
           class="group-card-main"
-          href="{% url 'dojo:coach_group_detail' group.id %}"
+          href="{% url 'dojo:coach_group_detail' organization.slug group.id %}"
         >
           <div>
             <h2 class="group-title">
@@ -45,10 +45,10 @@
         </a>
 
         <div class="group-actions">
-          <a href="{% url 'dojo:group_edit' group.id %}">
+          <a href="{% url 'dojo:group_edit' organization.slug group.id %}">
             Редактировать
           </a>
-          <a href="{% url 'dojo:group_delete' group.id %}">
+          <a href="{% url 'dojo:group_delete' organization.slug group.id %}">
             Удалить
           </a>
         </div>

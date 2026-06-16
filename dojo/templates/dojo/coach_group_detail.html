@@ -13,7 +13,7 @@
       </h1>
     </div>
 
-    <a class="logout-link" href="{% url 'dojo:coach_dashboard' %}">
+    <a class="logout-link" href="{% url 'dojo:coach_dashboard' organization.slug %}">
       Назад
     </a>
   </section>
@@ -21,7 +21,7 @@
   <section class="action-panel">
     <a
       class="app-button"
-      href="{% url 'dojo:student_create' group.id %}"
+      href="{% url 'dojo:student_create' organization.slug group.id %}"
     >
       Добавить ученика
     </a>
@@ -30,14 +30,14 @@
   <section class="sort-panel">
     <a
       class="sort-button {% if active_sort == 'points' %}sort-button-active{% endif %}"
-      href="{% url 'dojo:coach_group_detail' group.id %}?sort=points"
+      href="{% url 'dojo:coach_group_detail' organization.slug group.id %}?sort=points"
     >
       По очкам
     </a>
 
     <a
       class="sort-button {% if active_sort == 'name' %}sort-button-active{% endif %}"
-      href="{% url 'dojo:coach_group_detail' group.id %}?sort=name"
+      href="{% url 'dojo:coach_group_detail' organization.slug group.id %}?sort=name"
     >
       По алфавиту
     </a>
@@ -47,7 +47,7 @@
     {% for item in students_with_rank %}
       <a
         class="student-card student-card-link"
-        href="{% url 'dojo:coach_student_detail' item.student.id %}"
+        href="{% url 'dojo:coach_student_detail' organization.slug item.student.id %}"
       >
         <div class="student-main">
           <div class="student-avatar">

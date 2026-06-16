@@ -19,7 +19,7 @@
 
     <a
       class="logout-link"
-      href="{% if student %}{% url 'dojo:coach_student_detail' student.id %}{% else %}{% url 'dojo:coach_group_detail' group.id %}{% endif %}"
+      href="{% if student %}{% url 'dojo:coach_student_detail' organization.slug student.id %}{% else %}{% url 'dojo:coach_group_detail' organization.slug group.id %}{% endif %}"
     >
       Назад
     </a>

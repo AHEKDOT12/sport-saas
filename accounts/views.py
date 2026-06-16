@@ -2,14 +2,26 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.shortcuts import redirect, render
 
+from dojo.services import get_default_organization_for_user
+
 
 def redirect_by_role(user):
+    organization = get_default_organization_for_user(user)
+
     if hasattr(user, 'profile'):
         if user.profile.role == 'coach':
-            return redirect('dojo:coach_dashboard')
+            if organization is not None:
+                return redirect(
+                    'dojo:coach_dashboard',
+                    organization_slug=organization.slug,
+                )
 
         if user.profile.role == 'student':
-            return redirect('dojo:student_my_profile')
+            if organization is not None:
+                return redirect(
+                    'dojo:student_my_profile',
+                    organization_slug=organization.slug,
+                )
 
     if user.is_superuser:
         return redirect('/admin/')
@@ -42,4 +54,4 @@ def login_view(request):
 
 def logout_view(request):
     logout(request)
-    return redirect('dojo:index')
+    return redirect('/')

@@ -1,4 +1,3 @@
-from django.contrib.auth.models import User
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -14,20 +13,42 @@ from .forms import (
 )
 from .models import Group, PointEvent, Profile, Student, StudentAchievement
 from .services import (
+    award_student_achievement,
+    create_point_event,
+    create_student_for_group,
+    delete_point_event,
+    get_coach_group_or_404,
+    get_coach_organization_or_404,
+    get_coach_point_event_or_404,
+    get_coach_student_achievement_or_404,
+    get_coach_student_or_404,
+    get_default_organization_for_user,
     get_group_rating,
     get_group_students_by_name,
     get_rank_info,
+    get_student_organization_or_404,
     get_student_place,
-    recalculate_student_points,
+    sync_student_user_name,
+    update_point_event,
 )
 
 def index(request):
     if request.user.is_authenticated and hasattr(request.user, 'profile'):
+        organization = get_default_organization_for_user(request.user)
+
         if request.user.profile.role == 'coach':
-            return redirect('dojo:coach_dashboard')
+            if organization is not None:
+                return redirect(
+                    'dojo:coach_dashboard',
+                    organization_slug=organization.slug,
+                )
 
         if request.user.profile.role == 'student':
-            return redirect('dojo:student_my_profile')
+            if organization is not None:
+                return redirect(
+                    'dojo:student_my_profile',
+                    organization_slug=organization.slug,
+                )
 
     if request.user.is_authenticated and request.user.is_superuser:
         return redirect('/admin/')
@@ -36,31 +57,47 @@ def index(request):
 
 
 @coach_required
-def coach_dashboard(request):
+def coach_dashboard(request, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
     groups = Group.objects.filter(
-        coach=request.user
+        coach=request.user,
+        organization=organization,
     ).prefetch_related('students')
 
     return render(
         request,
         'dojo/coach_dashboard.html',
         {
+            'organization': organization,
             'groups': groups,
         }
     )
 
 
 @coach_required
-def group_create(request):
+def group_create(request, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+
     if request.method == 'POST':
         form = GroupForm(request.POST)
 
         if form.is_valid():
             group = form.save(commit=False)
             group.coach = request.user
+            group.organization = organization
             group.save()
 
-            return redirect('dojo:coach_group_detail', group.id)
+            return redirect(
+                'dojo:coach_group_detail',
+                organization_slug=organization.slug,
+                group_id=group.id,
+            )
     else:
         form = GroupForm()
 
@@ -68,6 +105,7 @@ def group_create(request):
         request,
         'dojo/group_form.html',
         {
+            'organization': organization,
             'form': form,
             'page_title': 'Создать группу',
             'button_text': 'Создать группу',
@@ -76,11 +114,15 @@ def group_create(request):
 
 
 @coach_required
-def group_edit(request, group_id):
-    group = get_object_or_404(
-        Group,
-        id=group_id,
-        coach=request.user,
+def group_edit(request, group_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    group = get_coach_group_or_404(
+        request.user,
+        organization,
+        group_id,
     )
 
     if request.method == 'POST':
@@ -89,7 +131,11 @@ def group_edit(request, group_id):
         if form.is_valid():
             form.save()
 
-            return redirect('dojo:coach_group_detail', group.id)
+            return redirect(
+                'dojo:coach_group_detail',
+                organization_slug=organization.slug,
+                group_id=group.id,
+            )
     else:
         form = GroupForm(instance=group)
 
@@ -97,6 +143,7 @@ def group_edit(request, group_id):
         request,
         'dojo/group_form.html',
         {
+            'organization': organization,
             'form': form,
             'group': group,
             'page_title': 'Редактировать группу',
@@ -106,33 +153,47 @@ def group_edit(request, group_id):
 
 
 @coach_required
-def group_delete(request, group_id):
-    group = get_object_or_404(
+def group_delete(request, group_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    group = get_coach_group_or_404(
+        request.user,
+        organization,
+        group_id,
         Group.objects.prefetch_related('students'),
-        id=group_id,
-        coach=request.user,
     )
 
     if request.method == 'POST':
         group.delete()
 
-        return redirect('dojo:coach_dashboard')
+        return redirect(
+            'dojo:coach_dashboard',
+            organization_slug=organization.slug,
+        )
 
     return render(
         request,
         'dojo/group_confirm_delete.html',
         {
+            'organization': organization,
             'group': group,
         }
     )
 
 
 @coach_required
-def coach_group_detail(request, group_id):
-    group = get_object_or_404(
+def coach_group_detail(request, group_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    group = get_coach_group_or_404(
+        request.user,
+        organization,
+        group_id,
         Group.objects.prefetch_related('students'),
-        id=group_id,
-        coach=request.user,
     )
 
     active_sort = request.GET.get('sort', 'points')
@@ -157,6 +218,7 @@ def coach_group_detail(request, group_id):
         request,
         'dojo/coach_group_detail.html',
         {
+            'organization': organization,
             'group': group,
             'students_with_rank': students_with_rank,
             'active_sort': active_sort,
@@ -165,11 +227,15 @@ def coach_group_detail(request, group_id):
 
 
 @coach_required
-def student_create(request, group_id):
-    group = get_object_or_404(
-        Group,
-        id=group_id,
-        coach=request.user,
+def student_create(request, group_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    group = get_coach_group_or_404(
+        request.user,
+        organization,
+        group_id,
     )
 
     if request.method == 'POST':
@@ -177,29 +243,13 @@ def student_create(request, group_id):
 
         if form.is_valid():
             with transaction.atomic():
-                user = User.objects.create_user(
-                    username=form.cleaned_data['username'],
-                    password=form.cleaned_data['password'],
-                    first_name=form.cleaned_data['first_name'],
-                    last_name=form.cleaned_data['last_name'],
-                )
+                student = create_student_for_group(group, form.cleaned_data)
 
-                Profile.objects.create(
-                    user=user,
-                    role=Profile.ROLE_STUDENT,
-                )
-
-                student = Student.objects.create(
-                    user=user,
-                    group=group,
-                    first_name=form.cleaned_data['first_name'],
-                    last_name=form.cleaned_data['last_name'],
-                    age=form.cleaned_data['age'],
-                    belt=form.cleaned_data['belt'],
-                    total_points=0,
-                )
-
-            return redirect('dojo:coach_student_detail', student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=student.id,
+            )
     else:
         form = StudentCreateForm()
 
@@ -207,6 +257,7 @@ def student_create(request, group_id):
         request,
         'dojo/student_form.html',
         {
+            'organization': organization,
             'form': form,
             'group': group,
             'page_title': 'Добавить ученика',
@@ -216,11 +267,16 @@ def student_create(request, group_id):
 
 
 @coach_required
-def coach_student_detail(request, student_id):
-    student = get_object_or_404(
+def coach_student_detail(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group', 'user'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     point_events = student.point_events.select_related('coach')[:20]
@@ -237,6 +293,7 @@ def coach_student_detail(request, student_id):
         request,
         'dojo/coach_student_detail.html',
         {
+            'organization': organization,
             'student': student,
             'point_events': point_events,
             'achievements': achievements,
@@ -247,11 +304,16 @@ def coach_student_detail(request, student_id):
 
 
 @coach_required
-def student_edit(request, student_id):
-    student = get_object_or_404(
+def student_edit(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group', 'user'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     if request.method == 'POST':
@@ -260,11 +322,13 @@ def student_edit(request, student_id):
         if form.is_valid():
             updated_student = form.save()
 
-            updated_student.user.first_name = updated_student.first_name
-            updated_student.user.last_name = updated_student.last_name
-            updated_student.user.save(update_fields=['first_name', 'last_name'])
+            sync_student_user_name(updated_student)
 
-            return redirect('dojo:coach_student_detail', updated_student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=updated_student.id,
+            )
     else:
         form = StudentUpdateForm(instance=student)
 
@@ -272,6 +336,7 @@ def student_edit(request, student_id):
         request,
         'dojo/student_form.html',
         {
+            'organization': organization,
             'form': form,
             'group': student.group,
             'student': student,
@@ -281,11 +346,16 @@ def student_edit(request, student_id):
     )
 
 @coach_required
-def student_password_change(request, student_id):
-    student = get_object_or_404(
+def student_password_change(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group', 'user'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     if request.method == 'POST':
@@ -295,7 +365,11 @@ def student_password_change(request, student_id):
             student.user.set_password(form.cleaned_data['password'])
             student.user.save(update_fields=['password'])
 
-            return redirect('dojo:coach_student_detail', student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=student.id,
+            )
     else:
         form = StudentPasswordChangeForm()
 
@@ -303,17 +377,23 @@ def student_password_change(request, student_id):
         request,
         'dojo/student_password_form.html',
         {
+            'organization': organization,
             'form': form,
             'student': student,
         }
     )
 
 @coach_required
-def student_delete(request, student_id):
-    student = get_object_or_404(
+def student_delete(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group', 'user'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     group = student.group
@@ -322,12 +402,17 @@ def student_delete(request, student_id):
     if request.method == 'POST':
         user.delete()
 
-        return redirect('dojo:coach_group_detail', group.id)
+        return redirect(
+            'dojo:coach_group_detail',
+            organization_slug=organization.slug,
+            group_id=group.id,
+        )
 
     return render(
         request,
         'dojo/student_confirm_delete.html',
         {
+            'organization': organization,
             'student': student,
             'group': group,
         }
@@ -335,25 +420,29 @@ def student_delete(request, student_id):
 
 
 @coach_required
-def point_event_create(request, student_id):
-    student = get_object_or_404(
+def point_event_create(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     if request.method == 'POST':
         form = PointEventForm(request.POST)
 
         if form.is_valid():
-            point_event = form.save(commit=False)
-            point_event.student = student
-            point_event.coach = request.user
-            point_event.save()
+            create_point_event(student, request.user, form.cleaned_data)
 
-            recalculate_student_points(student)
-
-            return redirect('dojo:coach_student_detail', student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=student.id,
+            )
     else:
         form = PointEventForm()
 
@@ -361,6 +450,7 @@ def point_event_create(request, student_id):
         request,
         'dojo/point_event_form.html',
         {
+            'organization': organization,
             'form': form,
             'student': student,
             'page_title': 'Начисление очков',
@@ -370,14 +460,19 @@ def point_event_create(request, student_id):
 
 
 @coach_required
-def point_event_edit(request, event_id):
-    point_event = get_object_or_404(
+def point_event_edit(request, event_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    point_event = get_coach_point_event_or_404(
+        request.user,
+        organization,
+        event_id,
         PointEvent.objects.select_related(
             'student',
             'student__group',
         ),
-        id=event_id,
-        student__group__coach=request.user,
     )
 
     student = point_event.student
@@ -386,10 +481,13 @@ def point_event_edit(request, event_id):
         form = PointEventForm(request.POST, instance=point_event)
 
         if form.is_valid():
-            form.save()
-            recalculate_student_points(student)
+            update_point_event(point_event, form)
 
-            return redirect('dojo:coach_student_detail', student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=student.id,
+            )
     else:
         form = PointEventForm(instance=point_event)
 
@@ -397,6 +495,7 @@ def point_event_edit(request, event_id):
         request,
         'dojo/point_event_form.html',
         {
+            'organization': organization,
             'form': form,
             'student': student,
             'page_title': 'Редактирование начисления',
@@ -406,28 +505,37 @@ def point_event_edit(request, event_id):
 
 
 @coach_required
-def point_event_delete(request, event_id):
-    point_event = get_object_or_404(
+def point_event_delete(request, event_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    point_event = get_coach_point_event_or_404(
+        request.user,
+        organization,
+        event_id,
         PointEvent.objects.select_related(
             'student',
             'student__group',
         ),
-        id=event_id,
-        student__group__coach=request.user,
     )
 
     student = point_event.student
 
     if request.method == 'POST':
-        point_event.delete()
-        recalculate_student_points(student)
+        delete_point_event(point_event)
 
-        return redirect('dojo:coach_student_detail', student.id)
+        return redirect(
+            'dojo:coach_student_detail',
+            organization_slug=organization.slug,
+            student_id=student.id,
+        )
 
     return render(
         request,
         'dojo/point_event_confirm_delete.html',
         {
+            'organization': organization,
             'point_event': point_event,
             'student': student,
         }
@@ -435,30 +543,48 @@ def point_event_delete(request, event_id):
 
 
 @coach_required
-def student_achievement_create(request, student_id):
-    student = get_object_or_404(
+def student_achievement_create(request, student_id, organization_slug=None):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student = get_coach_student_or_404(
+        request.user,
+        organization,
+        student_id,
         Student.objects.select_related('group'),
-        id=student_id,
-        group__coach=request.user,
     )
 
     if request.method == 'POST':
-        form = StudentAchievementForm(request.POST, student=student)
+        form = StudentAchievementForm(
+            request.POST,
+            student=student,
+            organization=organization,
+        )
 
         if form.is_valid():
-            student_achievement = form.save(commit=False)
-            student_achievement.student = student
-            student_achievement.awarded_by = request.user
-            student_achievement.save()
+            award_student_achievement(
+                student,
+                form.cleaned_data['achievement'],
+                request.user,
+            )
 
-            return redirect('dojo:coach_student_detail', student.id)
+            return redirect(
+                'dojo:coach_student_detail',
+                organization_slug=organization.slug,
+                student_id=student.id,
+            )
     else:
-        form = StudentAchievementForm(student=student)
+        form = StudentAchievementForm(
+            student=student,
+            organization=organization,
+        )
 
     return render(
         request,
         'dojo/student_achievement_form.html',
         {
+            'organization': organization,
             'form': form,
             'student': student,
         }
@@ -466,15 +592,24 @@ def student_achievement_create(request, student_id):
 
 
 @coach_required
-def student_achievement_delete(request, student_achievement_id):
-    student_achievement = get_object_or_404(
+def student_achievement_delete(
+    request,
+    student_achievement_id,
+    organization_slug=None,
+):
+    organization = get_coach_organization_or_404(
+        request.user,
+        organization_slug,
+    )
+    student_achievement = get_coach_student_achievement_or_404(
+        request.user,
+        organization,
+        student_achievement_id,
         StudentAchievement.objects.select_related(
             'student',
             'student__group',
             'achievement',
         ),
-        id=student_achievement_id,
-        student__group__coach=request.user,
     )
 
     student = student_achievement.student
@@ -482,12 +617,17 @@ def student_achievement_delete(request, student_achievement_id):
     if request.method == 'POST':
         student_achievement.delete()
 
-        return redirect('dojo:coach_student_detail', student.id)
+        return redirect(
+            'dojo:coach_student_detail',
+            organization_slug=organization.slug,
+            student_id=student.id,
+        )
 
     return render(
         request,
         'dojo/student_achievement_confirm_delete.html',
         {
+            'organization': organization,
             'student_achievement': student_achievement,
             'student': student,
         }
@@ -495,10 +635,15 @@ def student_achievement_delete(request, student_achievement_id):
 
 
 @student_required
-def student_my_profile(request):
+def student_my_profile(request, organization_slug=None):
+    organization = get_student_organization_or_404(
+        request.user,
+        organization_slug,
+    )
     student = get_object_or_404(
         Student.objects.select_related('group', 'user'),
         user=request.user,
+        organization=organization,
     )
 
     point_events = student.point_events.select_related('coach')[:20]
@@ -516,6 +661,7 @@ def student_my_profile(request):
         request,
         'dojo/student_my_profile.html',
         {
+            'organization': organization,
             'student': student,
             'point_events': point_events,
             'achievements': achievements,
@@ -526,10 +672,15 @@ def student_my_profile(request):
     )
 
 @student_required
-def student_avatar_update(request):
+def student_avatar_update(request, organization_slug=None):
+    organization = get_student_organization_or_404(
+        request.user,
+        organization_slug,
+    )
     student = get_object_or_404(
         Student.objects.select_related('group', 'user'),
         user=request.user,
+        organization=organization,
     )
 
     if request.method == 'POST':
@@ -538,7 +689,10 @@ def student_avatar_update(request):
         if form.is_valid():
             form.save()
 
-            return redirect('dojo:student_my_profile')
+            return redirect(
+                'dojo:student_my_profile',
+                organization_slug=organization.slug,
+            )
     else:
         form = StudentAvatarForm(instance=student)
 
@@ -546,6 +700,7 @@ def student_avatar_update(request):
         request,
         'dojo/student_avatar_form.html',
         {
+            'organization': organization,
             'form': form,
             'student': student,
         }

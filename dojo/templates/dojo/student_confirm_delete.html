@@ -15,7 +15,7 @@
 
     <a
       class="logout-link"
-      href="{% url 'dojo:coach_student_detail' student.id %}"
+      href="{% url 'dojo:coach_student_detail' organization.slug student.id %}"
     >
       Назад
     </a>
@@ -52,7 +52,7 @@
 
       <a
         class="secondary-button"
-        href="{% url 'dojo:coach_student_detail' student.id %}"
+        href="{% url 'dojo:coach_student_detail' organization.slug student.id %}"
       >
         Отмена
       </a>

@@ -15,7 +15,7 @@
 
     <a
       class="logout-link"
-      href="{% url 'dojo:coach_group_detail' student.group.id %}"
+      href="{% url 'dojo:coach_group_detail' organization.slug student.group.id %}"
     >
       Назад
     </a>
@@ -65,35 +65,35 @@
   <section class="action-panel action-grid">
     <a
       class="app-button"
-      href="{% url 'dojo:point_event_create' student.id %}"
+      href="{% url 'dojo:point_event_create' organization.slug student.id %}"
     >
       Начислить очки
     </a>
 
     <a
       class="secondary-button"
-      href="{% url 'dojo:student_achievement_create' student.id %}"
+      href="{% url 'dojo:student_achievement_create' organization.slug student.id %}"
     >
       Выдать достижение
     </a>
 
     <a
       class="secondary-button"
-      href="{% url 'dojo:student_edit' student.id %}"
+      href="{% url 'dojo:student_edit' organization.slug student.id %}"
     >
       Редактировать ученика
     </a>
 
     <a
       class="secondary-button"
-      href="{% url 'dojo:student_password_change' student.id %}"
+      href="{% url 'dojo:student_password_change' organization.slug student.id %}"
     >
       Сменить пароль
     </a>
 
     <a
       class="danger-button"
-      href="{% url 'dojo:student_delete' student.id %}"
+      href="{% url 'dojo:student_delete' organization.slug student.id %}"
     >
       Удалить ученика
     </a>
@@ -156,7 +156,7 @@
 
             <a
               class="small-danger-link"
-              href="{% url 'dojo:student_achievement_delete' student_achievement.id %}"
+              href="{% url 'dojo:student_achievement_delete' organization.slug student_achievement.id %}"
             >
               Удалить
             </a>
@@ -185,10 +185,10 @@
             </p>
 
             <div class="event-actions">
-              <a href="{% url 'dojo:point_event_edit' event.id %}">
+              <a href="{% url 'dojo:point_event_edit' organization.slug event.id %}">
                 Редактировать
               </a>
-              <a href="{% url 'dojo:point_event_delete' event.id %}">
+              <a href="{% url 'dojo:point_event_delete' organization.slug event.id %}">
                 Удалить
               </a>
             </div>

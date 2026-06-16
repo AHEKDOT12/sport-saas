@@ -15,7 +15,7 @@
 
     <a
       class="logout-link"
-      href="{% url 'dojo:coach_dashboard' %}"
+      href="{% url 'dojo:coach_dashboard' organization.slug %}"
     >
       Назад
     </a>
@@ -48,7 +48,7 @@
 
       <a
         class="secondary-button"
-        href="{% url 'dojo:coach_dashboard' %}"
+        href="{% url 'dojo:coach_dashboard' organization.slug %}"
       >
         Отмена
       </a>

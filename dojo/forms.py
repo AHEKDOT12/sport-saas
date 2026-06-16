@@ -95,7 +95,7 @@ class StudentAchievementForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, student=None, **kwargs):
+    def __init__(self, *args, student=None, organization=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         if student is not None:
@@ -104,9 +104,15 @@ class StudentAchievementForm(forms.ModelForm):
                 flat=True,
             )
 
-            self.fields['achievement'].queryset = Achievement.objects.exclude(
-                id__in=awarded_ids
-            )
+            queryset = Achievement.objects.exclude(id__in=awarded_ids)
+
+            if organization is None:
+                organization = student.organization
+
+            if organization is not None:
+                queryset = queryset.filter(organization=organization)
+
+            self.fields['achievement'].queryset = queryset
 
 
 class StudentCreateForm(forms.Form):

@@ -1,4 +1,12 @@
+from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
 from django.db.models import Sum
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+
+from organizations.models import Organization, OrganizationMember
+
+from .models import Group, PointEvent, Profile, Student, StudentAchievement
 
 
 RANKS = [
@@ -38,6 +46,220 @@ RANKS = [
         'max_points': None,
     },
 ]
+
+COACH_ORGANIZATION_ROLES = (
+    OrganizationMember.ROLE_OWNER,
+    OrganizationMember.ROLE_ADMIN,
+    OrganizationMember.ROLE_COACH,
+    OrganizationMember.ROLE_ASSISTANT_COACH,
+)
+
+STUDENT_ORGANIZATION_ROLES = (
+    OrganizationMember.ROLE_ATHLETE,
+)
+
+
+def get_default_organization_for_user(user):
+    if not user.is_authenticated:
+        return None
+
+    membership = (
+        OrganizationMember.objects
+        .filter(user=user, organization__is_active=True, is_active=True)
+        .select_related('organization')
+        .order_by('organization__name', 'id')
+        .first()
+    )
+
+    if membership is not None:
+        return membership.organization
+
+    profile = getattr(user, 'profile', None)
+
+    if profile is not None and profile.organization_id:
+        return profile.organization
+
+    return None
+
+
+def get_organization_for_member_or_404(user, organization_slug, roles=None):
+    if organization_slug is None:
+        organization = get_default_organization_for_user(user)
+
+        if organization is None:
+            raise Http404
+    else:
+        organization = get_object_or_404(
+            Organization,
+            slug=organization_slug,
+            is_active=True,
+        )
+
+    membership = (
+        OrganizationMember.objects
+        .filter(
+            organization=organization,
+            user=user,
+            is_active=True,
+        )
+        .first()
+    )
+
+    if membership is None:
+        raise Http404
+
+    if roles and not membership.has_role(roles):
+        raise PermissionDenied
+
+    return organization
+
+
+def get_coach_organization_or_404(user, organization_slug):
+    return get_organization_for_member_or_404(
+        user,
+        organization_slug,
+        COACH_ORGANIZATION_ROLES,
+    )
+
+
+def get_student_organization_or_404(user, organization_slug):
+    return get_organization_for_member_or_404(
+        user,
+        organization_slug,
+        STUDENT_ORGANIZATION_ROLES,
+    )
+
+
+def get_coach_group_or_404(user, organization, group_id, queryset=None):
+    queryset = queryset or Group.objects
+
+    return get_object_or_404(
+        queryset,
+        id=group_id,
+        organization=organization,
+        coach=user,
+    )
+
+
+def get_coach_student_or_404(user, organization, student_id, queryset=None):
+    queryset = queryset or Student.objects
+
+    return get_object_or_404(
+        queryset,
+        id=student_id,
+        organization=organization,
+        group__organization=organization,
+        group__coach=user,
+    )
+
+
+def get_coach_point_event_or_404(user, organization, event_id, queryset=None):
+    queryset = queryset or PointEvent.objects
+
+    return get_object_or_404(
+        queryset,
+        id=event_id,
+        organization=organization,
+        student__organization=organization,
+        student__group__organization=organization,
+        student__group__coach=user,
+    )
+
+
+def get_coach_student_achievement_or_404(
+    user,
+    organization,
+    student_achievement_id,
+    queryset=None,
+):
+    queryset = queryset or StudentAchievement.objects
+
+    return get_object_or_404(
+        queryset,
+        id=student_achievement_id,
+        organization=organization,
+        student__organization=organization,
+        student__group__organization=organization,
+        student__group__coach=user,
+    )
+
+
+def create_student_for_group(group, cleaned_data):
+    user = User.objects.create_user(
+        username=cleaned_data['username'],
+        password=cleaned_data['password'],
+        first_name=cleaned_data['first_name'],
+        last_name=cleaned_data['last_name'],
+    )
+
+    Profile.objects.create(
+        user=user,
+        role=Profile.ROLE_STUDENT,
+        organization=group.organization,
+    )
+
+    OrganizationMember.objects.create(
+        organization=group.organization,
+        user=user,
+        role=OrganizationMember.ROLE_ATHLETE,
+        invited_by=group.coach,
+    )
+
+    return Student.objects.create(
+        user=user,
+        group=group,
+        organization=group.organization,
+        first_name=cleaned_data['first_name'],
+        last_name=cleaned_data['last_name'],
+        age=cleaned_data['age'],
+        belt=cleaned_data['belt'],
+        total_points=0,
+    )
+
+
+def sync_student_user_name(student):
+    student.user.first_name = student.first_name
+    student.user.last_name = student.last_name
+    student.user.save(update_fields=['first_name', 'last_name'])
+
+
+def create_point_event(student, coach, cleaned_data):
+    point_event = PointEvent.objects.create(
+        student=student,
+        coach=coach,
+        organization=student.organization,
+        points=cleaned_data['points'],
+        comment=cleaned_data['comment'],
+    )
+    recalculate_student_points(student)
+
+    return point_event
+
+
+def update_point_event(point_event, form):
+    point_event = form.save(commit=False)
+    point_event.organization = point_event.student.organization
+    point_event.save()
+    recalculate_student_points(point_event.student)
+
+    return point_event
+
+
+def delete_point_event(point_event):
+    student = point_event.student
+    point_event.delete()
+    recalculate_student_points(student)
+
+    return student
+
+
+def award_student_achievement(student, achievement, awarded_by):
+    return StudentAchievement.objects.create(
+        student=student,
+        achievement=achievement,
+        organization=student.organization,
+        awarded_by=awarded_by,
+    )
 
 
 def get_rank_info(total_points):

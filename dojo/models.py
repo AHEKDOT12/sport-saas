@@ -1,6 +1,8 @@
 from django.contrib.auth.models import User
 from django.db import models
 
+from organizations.models import Organization
+
 
 class Profile(models.Model):
     ROLE_COACH = 'coach'
@@ -22,6 +24,12 @@ class Profile(models.Model):
         choices=ROLE_CHOICES,
         verbose_name='Роль'
     )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='profiles',
+        verbose_name='Организация',
+    )
 
     class Meta:
         verbose_name = 'Профиль'
@@ -41,6 +49,12 @@ class Group(models.Model):
         on_delete=models.CASCADE,
         related_name='judo_groups',
         verbose_name='Тренер'
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='groups',
+        verbose_name='Организация',
     )
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -126,6 +140,12 @@ class Student(models.Model):
         related_name='students',
         verbose_name='Группа'
     )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='students',
+        verbose_name='Организация',
+    )
     first_name = models.CharField(
         max_length=100,
         verbose_name='Имя'
@@ -180,6 +200,12 @@ class PointEvent(models.Model):
         related_name='created_point_events',
         verbose_name='Тренер'
     )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='point_events',
+        verbose_name='Организация',
+    )
     points = models.IntegerField(
         verbose_name='Очки'
     )
@@ -205,6 +231,12 @@ class PointEvent(models.Model):
 
 
 class Achievement(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='achievements',
+        verbose_name='Организация',
+    )
     title = models.CharField(
         max_length=100,
         verbose_name='Название'
@@ -240,6 +272,12 @@ class StudentAchievement(models.Model):
         on_delete=models.CASCADE,
         related_name='student_achievements',
         verbose_name='Достижение'
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name='student_achievements',
+        verbose_name='Организация',
     )
     awarded_by = models.ForeignKey(
         User,
