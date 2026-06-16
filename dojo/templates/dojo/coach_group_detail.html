@@ -11,6 +11,9 @@
       <h1 class="screen-title">
         {{ group.name }}
       </h1>
+      <p class="group-meta">
+        {{ group.organization_sport.name }} · {{ group.branch.name }}
+      </p>
     </div>
 
     <a class="logout-link" href="{% url 'dojo:coach_dashboard' organization.slug %}">
@@ -59,7 +62,7 @@
               {{ item.student.first_name }} {{ item.student.last_name }}
             </h2>
             <p class="student-meta">
-              {{ item.student.get_belt_display }} пояс · {{ item.rank_info.name }}
+              {{ item.student.group.organization_sport.name }} · {{ item.rank_info.name }}
             </p>
           </div>
         </div>

@@ -37,7 +37,9 @@
               {{ group.name }}
             </h2>
             <p class="group-meta">
-              Учеников: {{ group.students.count }}
+              {{ group.organization_sport.name }} ·
+              {{ group.branch.name }} ·
+              Участников: {{ group.athlete_memberships.count }}
             </p>
           </div>
 

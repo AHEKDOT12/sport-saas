@@ -28,7 +28,7 @@
         {{ student.first_name }} {{ student.last_name }}
       </h2>
       <p class="profile-avatar-subtitle">
-        {{ student.group.name }}
+        {{ student.group.name }} · {{ student.group.organization_sport.name }}
       </p>
 
       <a
@@ -82,9 +82,9 @@
     </article>
 
     <article class="mini-card">
-      <p class="mini-label">Пояс</p>
+      <p class="mini-label">Спорт</p>
       <h3 class="mini-value">
-        {{ student.get_belt_display }}
+        {{ student.group.organization_sport.name }}
       </h3>
     </article>
 
@@ -95,6 +95,23 @@
       </h3>
     </article>
   </section>
+
+  {% if sport_summary %}
+    <section class="app-card content-section">
+      <h2 class="section-title">Спортивные параметры</h2>
+
+      <div class="info-grid">
+        {% for label, value in sport_summary %}
+          <article class="mini-card">
+            <p class="mini-label">{{ label }}</p>
+            <h3 class="mini-value">
+              {{ value|default:"—" }}
+            </h3>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
 
   <section class="app-card content-section">
     <h2 class="section-title">Достижения</h2>

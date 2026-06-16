@@ -31,7 +31,7 @@
         {{ student.first_name }} {{ student.last_name }}
       </h2>
       <p class="profile-avatar-subtitle">
-        {{ student.group.name }}
+        {{ student.group.name }} · {{ student.group.organization_sport.name }}
       </p>
     </div>
   </section>
@@ -115,9 +115,9 @@
     </article>
 
     <article class="mini-card">
-      <p class="mini-label">Пояс</p>
+      <p class="mini-label">Спорт</p>
       <h3 class="mini-value">
-        {{ student.get_belt_display }}
+        {{ student.group.organization_sport.name }}
       </h3>
     </article>
 
@@ -127,6 +127,76 @@
         {{ student.age }}
       </h3>
     </article>
+  </section>
+
+  {% if sport_summary %}
+    <section class="app-card content-section">
+      <h2 class="section-title">Спортивные параметры</h2>
+
+      <div class="info-grid">
+        {% for label, value in sport_summary %}
+          <article class="mini-card">
+            <p class="mini-label">{{ label }}</p>
+            <h3 class="mini-value">
+              {{ value|default:"—" }}
+            </h3>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Карточка спортсмена</h2>
+
+    <div class="info-grid">
+      <article class="mini-card">
+        <p class="mini-label">Статус</p>
+        <h3 class="mini-value">
+          {{ student.get_status_display }}
+        </h3>
+      </article>
+
+      <article class="mini-card">
+        <p class="mini-label">Дата рождения</p>
+        <h3 class="mini-value">
+          {{ student.birth_date|default:"—" }}
+        </h3>
+      </article>
+    </div>
+
+    {% if student.emergency_contact %}
+      <div class="achievement-item">
+        <div>
+          <h3 class="achievement-title">Экстренный контакт</h3>
+          <p class="achievement-description">
+            {{ student.emergency_contact }}
+          </p>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if student.medical_restrictions %}
+      <div class="achievement-item">
+        <div>
+          <h3 class="achievement-title">Медицинские ограничения</h3>
+          <p class="achievement-description">
+            {{ student.medical_restrictions }}
+          </p>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if student.notes %}
+      <div class="achievement-item">
+        <div>
+          <h3 class="achievement-title">Заметки</h3>
+          <p class="achievement-description">
+            {{ student.notes }}
+          </p>
+        </div>
+      </div>
+    {% endif %}
   </section>
 
   <section class="app-card content-section">

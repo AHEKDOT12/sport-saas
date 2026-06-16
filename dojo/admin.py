@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from .models import (
     Achievement,
+    AthleteGroupMembership,
     Group,
     PointEvent,
     Profile,
@@ -25,9 +26,29 @@ class ProfileAdmin(admin.ModelAdmin):
 
 @admin.register(Group)
 class GroupAdmin(admin.ModelAdmin):
-    list_display = ('name', 'organization', 'coach', 'created_at')
-    list_filter = ('organization', 'coach')
-    search_fields = ('name', 'organization__name', 'coach__username')
+    list_display = (
+        'name',
+        'organization',
+        'branch',
+        'organization_sport',
+        'coach',
+        'is_active',
+        'created_at',
+    )
+    list_filter = (
+        'organization',
+        'branch',
+        'organization_sport',
+        'coach',
+        'is_active',
+    )
+    search_fields = (
+        'name',
+        'organization__name',
+        'organization_sport__name',
+        'coach__username',
+    )
+    filter_horizontal = ('additional_trainers',)
 
 
 @admin.register(Student)
@@ -36,17 +57,19 @@ class StudentAdmin(admin.ModelAdmin):
         'last_name',
         'first_name',
         'organization',
-        'age',
         'group',
+        'age',
+        'status',
         'total_points',
         'belt',
         'created_at',
     )
-    list_filter = ('organization', 'group', 'belt')
+    list_filter = ('organization', 'group', 'status', 'gender', 'belt')
     search_fields = (
         'first_name',
         'last_name',
         'organization__name',
+        'group__organization_sport__name',
         'user__username',
     )
 
@@ -55,6 +78,27 @@ class StudentAdmin(admin.ModelAdmin):
             obj.organization = obj.group.organization
 
         super().save_model(request, obj, form, change)
+
+
+@admin.register(AthleteGroupMembership)
+class AthleteGroupMembershipAdmin(admin.ModelAdmin):
+    list_display = (
+        'athlete',
+        'group',
+        'joined_at',
+        'left_at',
+        'is_active',
+    )
+    list_filter = (
+        'group__organization',
+        'group',
+        'is_active',
+    )
+    search_fields = (
+        'athlete__first_name',
+        'athlete__last_name',
+        'group__name',
+    )
 
 
 @admin.register(PointEvent)

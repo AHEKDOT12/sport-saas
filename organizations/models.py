@@ -146,3 +146,86 @@ class OrganizationMember(models.Model):
             roles = [roles]
 
         return self.role in roles
+
+
+class Sport(models.Model):
+    CODE_JUDO = 'judo'
+    CODE_SWIMMING = 'swimming'
+    CODE_GYMNASTICS = 'gymnastics'
+    CODE_FOOTBALL = 'football'
+
+    code = models.SlugField(
+        max_length=50,
+        unique=True,
+        verbose_name='Code',
+    )
+    name = models.CharField(max_length=100, verbose_name='Name')
+    is_active = models.BooleanField(default=True, verbose_name='Is active')
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'Sport'
+        verbose_name_plural = 'Sports'
+
+    def __str__(self):
+        return self.name
+
+
+class OrganizationSport(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='organization_sports',
+        verbose_name='Organization',
+    )
+    sport = models.ForeignKey(
+        Sport,
+        on_delete=models.PROTECT,
+        related_name='organization_sports',
+        verbose_name='Sport',
+    )
+    name = models.CharField(max_length=100, verbose_name='Name')
+    is_active = models.BooleanField(default=True, verbose_name='Is active')
+
+    class Meta:
+        ordering = ['organization__name', 'name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'sport'],
+                name='unique_organization_sport',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['organization', 'is_active']),
+            models.Index(fields=['sport', 'is_active']),
+        ]
+        verbose_name = 'Organization sport'
+        verbose_name_plural = 'Organization sports'
+
+    def __str__(self):
+        return f'{self.organization}: {self.name}'
+
+
+class Branch(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='branches',
+        verbose_name='Organization',
+    )
+    name = models.CharField(max_length=150, verbose_name='Name')
+    address = models.TextField(blank=True, verbose_name='Address')
+    is_active = models.BooleanField(default=True, verbose_name='Is active')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Created at')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Updated at')
+
+    class Meta:
+        ordering = ['organization__name', 'name']
+        indexes = [
+            models.Index(fields=['organization', 'is_active']),
+        ]
+        verbose_name = 'Branch'
+        verbose_name_plural = 'Branches'
+
+    def __str__(self):
+        return f'{self.organization}: {self.name}'

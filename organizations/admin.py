@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from .models import Organization, OrganizationMember
+from .models import (
+    Branch,
+    Organization,
+    OrganizationMember,
+    OrganizationSport,
+    Sport,
+)
 
 
 class OrganizationMemberInline(admin.TabularInline):
@@ -14,6 +20,18 @@ class OrganizationMemberInline(admin.TabularInline):
         'joined_at',
     )
     readonly_fields = ('joined_at',)
+
+
+class OrganizationSportInline(admin.TabularInline):
+    model = OrganizationSport
+    extra = 0
+    fields = ('sport', 'name', 'is_active')
+
+
+class BranchInline(admin.TabularInline):
+    model = Branch
+    extra = 0
+    fields = ('name', 'address', 'is_active')
 
 
 @admin.register(Organization)
@@ -40,7 +58,11 @@ class OrganizationAdmin(admin.ModelAdmin):
     )
     prepopulated_fields = {'slug': ('name',)}
     readonly_fields = ('created_at', 'updated_at')
-    inlines = (OrganizationMemberInline,)
+    inlines = (
+        BranchInline,
+        OrganizationSportInline,
+        OrganizationMemberInline,
+    )
 
 
 @admin.register(OrganizationMember)
@@ -65,3 +87,31 @@ class OrganizationMemberAdmin(admin.ModelAdmin):
         'user__email',
     )
     readonly_fields = ('joined_at',)
+
+
+@admin.register(Sport)
+class SportAdmin(admin.ModelAdmin):
+    list_display = ('name', 'code', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'code')
+    prepopulated_fields = {'code': ('name',)}
+
+
+@admin.register(OrganizationSport)
+class OrganizationSportAdmin(admin.ModelAdmin):
+    list_display = ('organization', 'sport', 'name', 'is_active')
+    list_filter = ('organization', 'sport', 'is_active')
+    search_fields = (
+        'organization__name',
+        'sport__name',
+        'sport__code',
+        'name',
+    )
+
+
+@admin.register(Branch)
+class BranchAdmin(admin.ModelAdmin):
+    list_display = ('name', 'organization', 'is_active', 'created_at')
+    list_filter = ('organization', 'is_active')
+    search_fields = ('name', 'address', 'organization__name')
+    readonly_fields = ('created_at', 'updated_at')

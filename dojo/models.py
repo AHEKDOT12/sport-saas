@@ -1,7 +1,8 @@
 from django.contrib.auth.models import User
 from django.db import models
+from django.utils import timezone
 
-from organizations.models import Organization
+from organizations.models import Branch, Organization, OrganizationSport
 
 
 class Profile(models.Model):
@@ -56,6 +57,42 @@ class Group(models.Model):
         related_name='groups',
         verbose_name='Организация',
     )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.PROTECT,
+        related_name='groups',
+        verbose_name='Филиал',
+    )
+    organization_sport = models.ForeignKey(
+        OrganizationSport,
+        on_delete=models.PROTECT,
+        related_name='groups',
+        verbose_name='Спортивное направление',
+    )
+    additional_trainers = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name='assistant_training_groups',
+        verbose_name='Дополнительные тренеры',
+    )
+    age_category = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name='Возрастная категория',
+    )
+    schedule = models.TextField(
+        blank=True,
+        verbose_name='Расписание',
+    )
+    participant_limit = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='Лимит участников',
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name='Активна',
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name='Дата создания'
@@ -71,6 +108,26 @@ class Group(models.Model):
 
 
 class Student(models.Model):
+    GENDER_MALE = 'male'
+    GENDER_FEMALE = 'female'
+    GENDER_OTHER = 'other'
+
+    GENDER_CHOICES = [
+        (GENDER_MALE, 'Мужской'),
+        (GENDER_FEMALE, 'Женский'),
+        (GENDER_OTHER, 'Другой'),
+    ]
+
+    STATUS_ACTIVE = 'active'
+    STATUS_INACTIVE = 'inactive'
+    STATUS_ARCHIVED = 'archived'
+
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, 'Активен'),
+        (STATUS_INACTIVE, 'Неактивен'),
+        (STATUS_ARCHIVED, 'Архив'),
+    ]
+
     BELT_WHITE = 'white'
     BELT_YELLOW = 'yellow'
     BELT_ORANGE = 'orange'
@@ -130,7 +187,9 @@ class Student(models.Model):
 
     user = models.OneToOneField(
         User,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='student_profile',
         verbose_name='Аккаунт ученика'
     )
@@ -157,6 +216,44 @@ class Student(models.Model):
     age = models.PositiveSmallIntegerField(
         verbose_name='Возраст'
     )
+    birth_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='Дата рождения',
+    )
+    gender = models.CharField(
+        max_length=20,
+        choices=GENDER_CHOICES,
+        blank=True,
+        verbose_name='Пол',
+    )
+    photo = models.FileField(
+        upload_to='athlete_photos/',
+        blank=True,
+        verbose_name='Фото',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_ACTIVE,
+        verbose_name='Статус',
+    )
+    joined_at = models.DateTimeField(
+        default=timezone.now,
+        verbose_name='Дата присоединения',
+    )
+    notes = models.TextField(
+        blank=True,
+        verbose_name='Заметки',
+    )
+    emergency_contact = models.TextField(
+        blank=True,
+        verbose_name='Экстренный контакт',
+    )
+    medical_restrictions = models.TextField(
+        blank=True,
+        verbose_name='Медицинские ограничения',
+    )
     total_points = models.IntegerField(
         default=0,
         verbose_name='Всего очков'
@@ -173,9 +270,18 @@ class Student(models.Model):
         default='🥋',
         verbose_name='Аватар'
     )
+    sport_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='Спортивные параметры',
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name='Дата создания'
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name='Дата изменения',
     )
 
     class Meta:
@@ -185,6 +291,49 @@ class Student(models.Model):
 
     def __str__(self):
         return f'{self.first_name} {self.last_name}'
+
+
+class AthleteGroupMembership(models.Model):
+    athlete = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name='group_memberships',
+        verbose_name='Спортсмен',
+    )
+    group = models.ForeignKey(
+        Group,
+        on_delete=models.CASCADE,
+        related_name='athlete_memberships',
+        verbose_name='Группа',
+    )
+    joined_at = models.DateTimeField(
+        default=timezone.now,
+        verbose_name='Дата вступления',
+    )
+    left_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Дата выхода',
+    )
+    is_active = models.BooleanField(default=True, verbose_name='Активно')
+
+    class Meta:
+        ordering = ['group__name', 'athlete__first_name', 'athlete__last_name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['athlete', 'group'],
+                name='unique_athlete_group_membership',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['group', 'is_active']),
+            models.Index(fields=['athlete', 'is_active']),
+        ]
+        verbose_name = 'Членство спортсмена в группе'
+        verbose_name_plural = 'Членства спортсменов в группах'
+
+    def __str__(self):
+        return f'{self.athlete} — {self.group}'
 
 
 class PointEvent(models.Model):

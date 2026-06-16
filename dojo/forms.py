@@ -1,6 +1,9 @@
 from django import forms
 from django.contrib.auth.models import User
 
+from organizations.models import Branch, OrganizationMember, OrganizationSport
+
+from .sport_services import add_sport_fields
 from .models import (
     Achievement,
     Group,
@@ -14,9 +17,25 @@ from .models import (
 class GroupForm(forms.ModelForm):
     class Meta:
         model = Group
-        fields = ('name',)
+        fields = (
+            'name',
+            'branch',
+            'organization_sport',
+            'additional_trainers',
+            'age_category',
+            'schedule',
+            'participant_limit',
+            'is_active',
+        )
         labels = {
             'name': 'Название группы',
+            'branch': 'Филиал',
+            'organization_sport': 'Спортивное направление',
+            'additional_trainers': 'Дополнительные тренеры',
+            'age_category': 'Возрастная категория',
+            'schedule': 'Расписание',
+            'participant_limit': 'Лимит участников',
+            'is_active': 'Активна',
         }
         widgets = {
             'name': forms.TextInput(
@@ -25,7 +44,60 @@ class GroupForm(forms.ModelForm):
                     'placeholder': 'Например: Дети группа 1',
                 }
             ),
+            'organization_sport': forms.Select(
+                attrs={
+                    'class': 'form-input',
+                }
+            ),
+            'branch': forms.Select(attrs={'class': 'form-input'}),
+            'additional_trainers': forms.SelectMultiple(
+                attrs={'class': 'form-input'}
+            ),
+            'age_category': forms.TextInput(attrs={'class': 'form-input'}),
+            'schedule': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 3,
+                }
+            ),
+            'participant_limit': forms.NumberInput(
+                attrs={'class': 'form-input'}
+            ),
+            'is_active': forms.CheckboxInput(),
         }
+
+    def __init__(self, *args, organization=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        branch_queryset = Branch.objects.none()
+        sport_queryset = OrganizationSport.objects.none()
+        trainer_queryset = User.objects.none()
+
+        if organization is not None:
+            branch_queryset = Branch.objects.filter(
+                organization=organization,
+                is_active=True,
+            )
+            sport_queryset = OrganizationSport.objects.filter(
+                organization=organization,
+                is_active=True,
+                sport__is_active=True,
+            ).select_related('sport')
+            trainer_ids = OrganizationMember.objects.filter(
+                organization=organization,
+                is_active=True,
+                role__in=[
+                    OrganizationMember.ROLE_OWNER,
+                    OrganizationMember.ROLE_ADMIN,
+                    OrganizationMember.ROLE_COACH,
+                    OrganizationMember.ROLE_ASSISTANT_COACH,
+                ],
+            ).values_list('user_id', flat=True)
+            trainer_queryset = User.objects.filter(id__in=trainer_ids)
+
+        self.fields['branch'].queryset = branch_queryset
+        self.fields['organization_sport'].queryset = sport_queryset
+        self.fields['additional_trainers'].queryset = trainer_queryset
 
     def clean_name(self):
         name = self.cleaned_data.get('name', '').strip()
@@ -119,6 +191,7 @@ class StudentCreateForm(forms.Form):
     username = forms.CharField(
         label='Логин ученика',
         max_length=150,
+        required=False,
         widget=forms.TextInput(
             attrs={
                 'class': 'form-input',
@@ -128,6 +201,7 @@ class StudentCreateForm(forms.Form):
     )
     password = forms.CharField(
         label='Пароль ученика',
+        required=False,
         widget=forms.PasswordInput(
             attrs={
                 'class': 'form-input',
@@ -175,11 +249,66 @@ class StudentCreateForm(forms.Form):
             }
         )
     )
+    birth_date = forms.DateField(
+        label='Дата рождения',
+        required=False,
+        widget=forms.DateInput(
+            attrs={
+                'class': 'form-input',
+                'type': 'date',
+            }
+        ),
+    )
+    gender = forms.ChoiceField(
+        label='Пол',
+        required=False,
+        choices=[('', 'Не указан')] + Student.GENDER_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-input'}),
+    )
+    notes = forms.CharField(
+        label='Заметки',
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                'class': 'form-input form-textarea',
+                'rows': 3,
+            }
+        ),
+    )
+    emergency_contact = forms.CharField(
+        label='Экстренный контакт',
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                'class': 'form-input form-textarea',
+                'rows': 3,
+            }
+        ),
+    )
+    medical_restrictions = forms.CharField(
+        label='Медицинские ограничения',
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                'class': 'form-input form-textarea',
+                'rows': 3,
+            }
+        ),
+    )
+
+    def __init__(self, *args, group=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.group = group
+
+        self.fields.pop('belt')
+
+        if group is not None:
+            add_sport_fields(self, group)
 
     def clean_username(self):
         username = self.cleaned_data.get('username', '').strip()
 
-        if User.objects.filter(username=username).exists():
+        if username and User.objects.filter(username=username).exists():
             raise forms.ValidationError('Пользователь с таким логином уже есть.')
 
         return username
@@ -187,21 +316,48 @@ class StudentCreateForm(forms.Form):
     def clean_password(self):
         password = self.cleaned_data.get('password', '')
 
-        if len(password) < 8:
+        if password and len(password) < 8:
             raise forms.ValidationError('Пароль должен быть минимум 8 символов.')
 
         return password
+
+    def clean(self):
+        cleaned_data = super().clean()
+        username = cleaned_data.get('username')
+        password = cleaned_data.get('password')
+
+        if bool(username) != bool(password):
+            raise forms.ValidationError(
+                'Укажи логин и пароль вместе или оставь оба поля пустыми.'
+            )
+
+        return cleaned_data
 
 
 class StudentUpdateForm(forms.ModelForm):
     class Meta:
         model = Student
-        fields = ('first_name', 'last_name', 'age', 'belt')
+        fields = (
+            'first_name',
+            'last_name',
+            'age',
+            'birth_date',
+            'gender',
+            'status',
+            'notes',
+            'emergency_contact',
+            'medical_restrictions',
+        )
         labels = {
             'first_name': 'Имя',
             'last_name': 'Фамилия',
             'age': 'Возраст',
-            'belt': 'Пояс',
+            'birth_date': 'Дата рождения',
+            'gender': 'Пол',
+            'status': 'Статус',
+            'notes': 'Заметки',
+            'emergency_contact': 'Экстренный контакт',
+            'medical_restrictions': 'Медицинские ограничения',
         }
         widgets = {
             'first_name': forms.TextInput(
@@ -219,12 +375,44 @@ class StudentUpdateForm(forms.ModelForm):
                     'class': 'form-input',
                 }
             ),
-            'belt': forms.Select(
+            'birth_date': forms.DateInput(
                 attrs={
                     'class': 'form-input',
+                    'type': 'date',
+                }
+            ),
+            'gender': forms.Select(attrs={'class': 'form-input'}),
+            'status': forms.Select(attrs={'class': 'form-input'}),
+            'notes': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 3,
+                }
+            ),
+            'emergency_contact': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 3,
+                }
+            ),
+            'medical_restrictions': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 3,
                 }
             ),
         }
+
+    def __init__(self, *args, group=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if group is None and self.instance is not None:
+            group = self.instance.group
+
+        self.group = group
+
+        if group is not None:
+            add_sport_fields(self, group, student=self.instance)
 
     def clean_age(self):
         age = self.cleaned_data.get('age')
