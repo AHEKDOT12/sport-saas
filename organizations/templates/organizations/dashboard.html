@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}
+  {{ organization.name }} — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Организация</p>
+      <h1 class="screen-title">
+        {{ organization.name }}
+      </h1>
+    </div>
+
+    <a class="logout-link" href="{% url 'accounts:logout' %}">
+      Выйти
+    </a>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Кабинет организации</h2>
+
+    <div class="info-grid">
+      <article class="mini-card">
+        <p class="mini-label">Роль</p>
+        <h3 class="mini-value">
+          {{ organization_member.get_role_display }}
+        </h3>
+      </article>
+
+      <article class="mini-card">
+        <p class="mini-label">Статус</p>
+        <h3 class="mini-value">
+          {{ organization.get_subscription_status_display }}
+        </h3>
+      </article>
+
+      <article class="mini-card">
+        <p class="mini-label">Язык</p>
+        <h3 class="mini-value">
+          {{ organization.interface_language }}
+        </h3>
+      </article>
+
+      <article class="mini-card">
+        <p class="mini-label">Часовой пояс</p>
+        <h3 class="mini-value">
+          {{ organization.timezone }}
+        </h3>
+      </article>
+    </div>
+  </section>
+{% endblock %}
