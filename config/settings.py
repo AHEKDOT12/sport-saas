@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'accounts',
     'organizations',
     'dojo',
+    'activity_detection',
 ]
 
 MIDDLEWARE = [
