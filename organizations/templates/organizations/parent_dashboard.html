@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Кабинет родителя — SportSkill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Родитель</p>
+      <h1 class="screen-title">Кабинет родителя</h1>
+    </div>
+
+    <a class="logout-link" href="{% url 'accounts:logout' %}">Выйти</a>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Связанные дети</h2>
+    <div class="compact-list">
+      {% for child in linked_children %}
+        <div class="compact-row">
+          <strong>{{ child.first_name }} {{ child.last_name }}</strong>
+          <span>{{ child.group.name }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Связанные дети пока не добавлены администратором клуба.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Посещаемость, прогресс и достижения</h2>
+    <div class="chart-grid">
+      {% include "organizations/partials/bar_chart.html" with title="Посещаемость" rows=attendance_chart %}
+      {% include "organizations/partials/bar_chart.html" with title="Прогресс" rows=points_chart %}
+      {% include "organizations/partials/bar_chart.html" with title="Достижения" rows=achievement_chart %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Уведомления</h2>
+    <div class="compact-list">
+      {% for notification in notifications %}
+        <div class="compact-row">
+          <strong>{{ notification.title }}</strong>
+          <span>{{ notification.created_at|date:"d.m.Y" }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Уведомлений пока нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

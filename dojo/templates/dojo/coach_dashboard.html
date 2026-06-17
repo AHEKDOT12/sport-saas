@@ -1,31 +1,123 @@
 {% extends "base.html" %}
 
 {% block title %}
-  Панель тренера — Judo Skill
+  Кабинет тренера — SportSkill
 {% endblock %}
 
 {% block content %}
   <section class="screen-header">
     <div>
       <p class="eyebrow">Тренер</p>
-      <h1 class="screen-title">Мои группы</h1>
+      <h1 class="screen-title">Кабинет тренера</h1>
     </div>
 
-    <a class="logout-link" href="{% url 'accounts:logout' %}">
-      Выйти
-    </a>
+    <a class="logout-link" href="{% url 'accounts:logout' %}">Выйти</a>
   </section>
 
-  <section class="action-panel">
-    <a
-      class="app-button"
-      href="{% url 'dojo:group_create' organization.slug %}"
-    >
+  <section class="info-grid dashboard-grid">
+    <article class="mini-card">
+      <p class="mini-label">Сегодня тренировки</p>
+      <h3 class="mini-value">{{ coach_dashboard.summary.today_sessions }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Мои группы</p>
+      <h3 class="mini-value">{{ coach_dashboard.summary.groups }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Требуют внимания</p>
+      <h3 class="mini-value">{{ coach_dashboard.summary.open_alerts }}</h3>
+    </article>
+  </section>
+
+  <section class="action-panel action-grid">
+    <a class="app-button" href="{% url 'dojo:group_create' organization.slug %}">
       Создать группу
     </a>
+    <a class="secondary-button" href="{% url 'organizations:attention_required' organization.slug %}">
+      Спортсмены, требующие внимания
+    </a>
   </section>
 
-  <section class="card-list">
+  <section class="app-card content-section">
+    <h2 class="section-title">Сегодняшние тренировки</h2>
+    <div class="compact-list">
+      {% for session in coach_dashboard.today_sessions %}
+        <div class="compact-row compact-row-actions">
+          <div>
+            <strong>{{ session.group.name }}</strong>
+            <span>{{ session.scheduled_at|date:"H:i" }} · {{ session.get_status_display }}</span>
+          </div>
+          <a class="small-action-link" href="{% url 'dojo:training_session_attendance' organization.slug session.id %}">
+            Посещаемость
+          </a>
+        </div>
+      {% empty %}
+        <p class="empty-text">На сегодня тренировок нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Быстрые действия</h2>
+    <div class="compact-list">
+      {% for group in coach_dashboard.quick_groups %}
+        <div class="compact-row compact-row-actions">
+          <div>
+            <strong>{{ group.name }}</strong>
+            <span>{{ group.organization_sport.name }} · {{ group.branch.name }}</span>
+          </div>
+          <div class="inline-actions">
+            <a href="{% url 'dojo:training_session_create' organization.slug group.id %}">Занятие</a>
+            <a href="{% url 'dojo:coach_group_detail' organization.slug group.id %}">Баллы</a>
+          </div>
+        </div>
+      {% empty %}
+        <p class="empty-text">Создайте группу, чтобы появились быстрые действия.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <div class="section-heading">
+      <h2 class="section-title">Спортсмены, требующие внимания</h2>
+      <a class="small-action-link" href="{% url 'organizations:attention_required' organization.slug %}">
+        Все
+      </a>
+    </div>
+    <div class="compact-list">
+      {% for alert in coach_dashboard.attention_alerts %}
+        <div class="compact-row">
+          <strong>{{ alert.athlete.first_name }} {{ alert.athlete.last_name }}</strong>
+          <span>{{ alert.get_risk_level_display }} · {{ alert.explanation|truncatechars:90 }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Сейчас нет открытых предупреждений.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Последние достижения</h2>
+    <div class="achievement-list">
+      {% for achievement in coach_dashboard.latest_achievements %}
+        <div class="achievement-item">
+          <span class="achievement-icon">{{ achievement.achievement.icon|default:"*" }}</span>
+          <div>
+            <h3 class="achievement-title">{{ achievement.achievement.title }}</h3>
+            <p class="achievement-description">
+              {{ achievement.student.first_name }} {{ achievement.student.last_name }} ·
+              {{ achievement.awarded_at|date:"d.m.Y" }}
+            </p>
+          </div>
+        </div>
+      {% empty %}
+        <p class="empty-text">Достижений пока нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card-list content-section">
+    <h2 class="section-title">Мои группы</h2>
     {% for group in groups %}
       <article class="group-card group-card-manage">
         <a
@@ -33,9 +125,7 @@
           href="{% url 'dojo:coach_group_detail' organization.slug group.id %}"
         >
           <div>
-            <h2 class="group-title">
-              {{ group.name }}
-            </h2>
+            <h2 class="group-title">{{ group.name }}</h2>
             <p class="group-meta">
               {{ group.organization_sport.name }} ·
               {{ group.branch.name }} ·
@@ -47,20 +137,14 @@
         </a>
 
         <div class="group-actions">
-          <a href="{% url 'dojo:group_edit' organization.slug group.id %}">
-            Редактировать
-          </a>
-          <a href="{% url 'dojo:group_delete' organization.slug group.id %}">
-            Удалить
-          </a>
+          <a href="{% url 'dojo:group_edit' organization.slug group.id %}">Редактировать</a>
+          <a href="{% url 'dojo:group_delete' organization.slug group.id %}">Удалить</a>
         </div>
       </article>
     {% empty %}
       <article class="app-card">
         <h2 class="group-title">Групп пока нет</h2>
-        <p class="app-subtitle">
-          Создай первую группу, чтобы добавить учеников.
-        </p>
+        <p class="app-subtitle">Создайте первую группу, чтобы добавить спортсменов.</p>
       </article>
     {% endfor %}
   </section>

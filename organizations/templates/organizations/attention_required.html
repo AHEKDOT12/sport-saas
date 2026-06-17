@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Спортсмены, требующие внимания — SportSkill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">Activity Decline Detection</p>
+      <h1 class="screen-title">Спортсмены, требующие внимания</h1>
+    </div>
+
+    <a class="logout-link" href="{% url 'organizations:dashboard' organization.slug %}">
+      Назад
+    </a>
+  </section>
+
+  <section class="app-card content-section">
+    <form class="filter-grid" method="get">
+      <label class="form-group">
+        <span class="form-label">Филиал</span>
+        <select class="form-input" name="branch">
+          <option value="">Все</option>
+          {% for branch in filter_options.branches %}
+            <option value="{{ branch.id }}" {% if filters.branch == branch.id|stringformat:"s" %}selected{% endif %}>{{ branch.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Спорт</span>
+        <select class="form-input" name="sport">
+          <option value="">Все</option>
+          {% for sport in filter_options.sports %}
+            <option value="{{ sport.sport.id }}" {% if filters.sport == sport.sport.id|stringformat:"s" %}selected{% endif %}>{{ sport.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Группа</span>
+        <select class="form-input" name="group">
+          <option value="">Все</option>
+          {% for group in filter_options.groups %}
+            <option value="{{ group.id }}" {% if filters.group == group.id|stringformat:"s" %}selected{% endif %}>{{ group.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Тренер</span>
+        <select class="form-input" name="trainer">
+          <option value="">Все</option>
+          {% for trainer in filter_options.trainers %}
+            <option value="{{ trainer.user.id }}" {% if filters.trainer == trainer.user.id|stringformat:"s" %}selected{% endif %}>{{ trainer.user.get_full_name|default:trainer.user.username }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Риск</span>
+        <select class="form-input" name="risk">
+          <option value="">Все</option>
+          {% for value, label in filter_options.risks %}
+            <option value="{{ value }}" {% if filters.risk == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Статус</span>
+        <select class="form-input" name="status">
+          <option value="">Все</option>
+          {% for value, label in filter_options.statuses %}
+            <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="form-group">
+        <span class="form-label">Период</span>
+        <select class="form-input" name="period">
+          {% for value, label in filter_options.periods %}
+            <option value="{{ value }}" {% if filters.period == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <button class="app-button form-submit-button" type="submit">Применить</button>
+    </form>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Графики предупреждений</h2>
+    <div class="chart-grid">
+      {% include "organizations/partials/bar_chart.html" with title="Предупреждения" rows=charts.alerts %}
+      {% include "organizations/partials/bar_chart.html" with title="Подтверждённые и ложные" rows=charts.validation %}
+    </div>
+  </section>
+
+  <section class="alert-list content-section">
+    {% for card in alert_cards %}
+      <article class="alert-card">
+        <div>
+          <p class="eyebrow">{{ card.alert.get_risk_level_display }}</p>
+          <h2 class="group-title">
+            {{ card.alert.athlete.first_name }} {{ card.alert.athlete.last_name }}
+          </h2>
+          <p class="group-meta">
+            {{ card.alert.group.name }} · {{ card.alert.sport.name }} · {{ card.alert.get_status_display }}
+          </p>
+        </div>
+
+        <p class="achievement-description">{{ card.alert.explanation }}</p>
+
+        <div class="info-grid">
+          <article class="mini-card">
+            <p class="mini-label">Посещаемость раньше</p>
+            <h3 class="mini-value">{{ card.attendance_previous }}</h3>
+          </article>
+          <article class="mini-card">
+            <p class="mini-label">Посещаемость сейчас</p>
+            <h3 class="mini-value">{{ card.attendance_current }}</h3>
+          </article>
+          <article class="mini-card">
+            <p class="mini-label">Баллы раньше</p>
+            <h3 class="mini-value">{{ card.points_previous }}</h3>
+          </article>
+          <article class="mini-card">
+            <p class="mini-label">Баллы сейчас</p>
+            <h3 class="mini-value">{{ card.points_current }}</h3>
+          </article>
+        </div>
+
+        {% if card.triggered_rules %}
+          <div class="tag-list">
+            {% for rule in card.triggered_rules %}
+              <span>{{ rule }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </article>
+    {% empty %}
+      <article class="app-card">
+        <h2 class="section-title">Нет спортсменов, требующих внимания</h2>
+        <p class="empty-text">По выбранным фильтрам предупреждений не найдено.</p>
+      </article>
+    {% endfor %}
+  </section>
+{% endblock %}

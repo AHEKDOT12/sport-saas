@@ -213,6 +213,43 @@
   </section>
 
   <section class="app-card content-section">
+    <h2 class="section-title">Спортивный уровень</h2>
+    <div class="info-grid">
+      <article class="mini-card">
+        <p class="mini-label">Уровень</p>
+        <h3 class="mini-value">{{ student.sport_level|default:"—" }}</h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Баллы</p>
+        <h3 class="mini-value">{{ student.total_points }}</h3>
+      </article>
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Графики прогресса</h2>
+    <div class="chart-grid">
+      {% include "organizations/partials/bar_chart.html" with title="Посещаемость" rows=student_dashboard.attendance_chart %}
+      {% include "organizations/partials/bar_chart.html" with title="Динамика баллов" rows=student_dashboard.points_chart %}
+      {% include "organizations/partials/bar_chart.html" with title="Достижения" rows=student_dashboard.achievement_chart %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">История</h2>
+    <div class="compact-list">
+      {% for event in student_dashboard.point_events %}
+        <div class="compact-row">
+          <strong>{{ event.created_at|date:"d.m.Y" }}</strong>
+          <span>{{ event.comment }} · {{ event.points }} баллов</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Истории активности пока нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="app-card content-section">
     <h2 class="section-title">Рейтинг группы</h2>
 
     <div class="rating-list">

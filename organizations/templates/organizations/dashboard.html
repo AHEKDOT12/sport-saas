@@ -1,65 +1,207 @@
 {% extends "base.html" %}
 
 {% block title %}
-  {{ organization.name }} — Judo Skill
+  {{ organization.name }} — SportSkill
 {% endblock %}
 
 {% block content %}
   <section class="screen-header">
     <div>
       <p class="eyebrow">Организация</p>
-      <h1 class="screen-title">
-        {{ organization.name }}
-      </h1>
+      <h1 class="screen-title">{{ organization.name }}</h1>
     </div>
 
-    <a class="logout-link" href="{% url 'accounts:logout' %}">
-      Выйти
-    </a>
+    <a class="logout-link" href="{% url 'accounts:logout' %}">Выйти</a>
+  </section>
+
+  <section class="dashboard-nav">
+    <a href="#summary">Сводка</a>
+    <a href="#branches">Филиалы</a>
+    <a href="#sports">Спорт</a>
+    <a href="#groups">Группы</a>
+    <a href="#athletes">Спортсмены</a>
+    <a href="#coaches">Тренеры</a>
+    <a href="#sessions">Тренировки</a>
+    <a href="#alerts">Предупреждения</a>
+    <a href="#analytics">Аналитика</a>
+    <a href="#settings">Настройки</a>
   </section>
 
   <section class="app-card content-section">
     <h2 class="section-title">Кабинет организации</h2>
+    <p class="empty-text">
+      Операционная панель клуба: структура, тренировки, предупреждения,
+      аналитика и подписка.
+    </p>
+  </section>
 
-    <div class="info-grid">
-      <article class="mini-card">
-        <p class="mini-label">Роль</p>
-        <h3 class="mini-value">
-          {{ organization_member.get_role_display }}
-        </h3>
-      </article>
+  <section id="summary" class="info-grid dashboard-grid">
+    <article class="mini-card">
+      <p class="mini-label">Филиалы</p>
+      <h3 class="mini-value">{{ summary.branches }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Виды спорта</p>
+      <h3 class="mini-value">{{ summary.sports }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Группы</p>
+      <h3 class="mini-value">{{ summary.groups }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Спортсмены</p>
+      <h3 class="mini-value">{{ summary.athletes }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Тренеры</p>
+      <h3 class="mini-value">{{ summary.coaches }}</h3>
+    </article>
+    <article class="mini-card">
+      <p class="mini-label">Открытые риски</p>
+      <h3 class="mini-value">{{ summary.open_alerts }}</h3>
+    </article>
+  </section>
 
-      <article class="mini-card">
-        <p class="mini-label">Статус</p>
-        <h3 class="mini-value">
-          {{ organization.get_subscription_status_display }}
-        </h3>
-      </article>
-
-      <article class="mini-card">
-        <p class="mini-label">Язык</p>
-        <h3 class="mini-value">
-          {{ organization.interface_language }}
-        </h3>
-      </article>
-
-      <article class="mini-card">
-        <p class="mini-label">Часовой пояс</p>
-        <h3 class="mini-value">
-          {{ organization.timezone }}
-        </h3>
-      </article>
+  <section id="branches" class="app-card content-section">
+    <h2 class="section-title">Филиалы</h2>
+    <div class="compact-list">
+      {% for branch in branches %}
+        <div class="compact-row">
+          <strong>{{ branch.name }}</strong>
+          <span>{{ branch.address|default:"Адрес не указан" }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Филиалы пока не добавлены.</p>
+      {% endfor %}
     </div>
   </section>
 
-  {% if organization_member.role == 'owner' or organization_member.role == 'admin' %}
-    <section class="action-panel">
-      <a
-        class="app-button"
-        href="{% url 'organizations:subscription_detail' organization.slug %}"
-      >
-        Текущий тариф
+  <section id="sports" class="app-card content-section">
+    <h2 class="section-title">Виды спорта</h2>
+    <div class="compact-list">
+      {% for organization_sport in sports %}
+        <div class="compact-row">
+          <strong>{{ organization_sport.name }}</strong>
+          <span>{{ organization_sport.sport.code }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Спортивные направления пока не подключены.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="groups" class="app-card content-section">
+    <h2 class="section-title">Группы</h2>
+    <div class="compact-list">
+      {% for group in groups %}
+        <div class="compact-row">
+          <strong>{{ group.name }}</strong>
+          <span>{{ group.organization_sport.name }} · {{ group.branch.name }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Группы пока не созданы.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="athletes" class="app-card content-section">
+    <h2 class="section-title">Спортсмены</h2>
+    <div class="compact-list">
+      {% for athlete in athletes %}
+        <div class="compact-row">
+          <strong>{{ athlete.first_name }} {{ athlete.last_name }}</strong>
+          <span>{{ athlete.group.name }} · {{ athlete.total_points }} баллов</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Спортсмены пока не добавлены.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="coaches" class="app-card content-section">
+    <h2 class="section-title">Тренеры</h2>
+    <div class="compact-list">
+      {% for coach in coaches %}
+        <div class="compact-row">
+          <strong>{{ coach.user.get_full_name|default:coach.user.username }}</strong>
+          <span>{{ coach.get_role_display }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Тренеры пока не добавлены.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="sessions" class="app-card content-section">
+    <h2 class="section-title">Тренировки</h2>
+    <div class="compact-list">
+      {% for session in sessions %}
+        <div class="compact-row">
+          <strong>{{ session.group.name }}</strong>
+          <span>{{ session.scheduled_at|date:"d.m.Y H:i" }} · {{ session.get_status_display }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Тренировки пока не запланированы.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="alerts" class="app-card content-section">
+    <div class="section-heading">
+      <h2 class="section-title">Предупреждения</h2>
+      <a class="small-action-link" href="{% url 'organizations:attention_required' organization.slug %}">
+        Все спортсмены внимания
       </a>
-    </section>
-  {% endif %}
+    </div>
+
+    <div class="compact-list">
+      {% for alert in alerts %}
+        <div class="compact-row">
+          <strong>{{ alert.athlete.first_name }} {{ alert.athlete.last_name }}</strong>
+          <span>{{ alert.get_risk_level_display }} · {{ alert.group.name }}</span>
+        </div>
+      {% empty %}
+        <p class="empty-text">Открытых предупреждений пока нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="analytics" class="app-card content-section">
+    <h2 class="section-title">Аналитика</h2>
+    <div class="chart-grid">
+      {% include "organizations/partials/bar_chart.html" with title="Посещаемость" rows=charts.attendance %}
+      {% include "organizations/partials/bar_chart.html" with title="Динамика баллов" rows=charts.points %}
+      {% include "organizations/partials/bar_chart.html" with title="Достижения" rows=charts.achievements %}
+      {% include "organizations/partials/bar_chart.html" with title="Предупреждения" rows=charts.alerts %}
+      {% include "organizations/partials/bar_chart.html" with title="Подтверждения и ошибки" rows=charts.validation %}
+    </div>
+  </section>
+
+  <section id="settings" class="app-card content-section">
+    <h2 class="section-title">Настройки и подписка</h2>
+    <div class="info-grid">
+      <article class="mini-card">
+        <p class="mini-label">Роль</p>
+        <h3 class="mini-value">{{ organization_member.get_role_display }}</h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Тариф</p>
+        <h3 class="mini-value">{{ subscription.plan.name }}</h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Язык</p>
+        <h3 class="mini-value">{{ organization.interface_language }}</h3>
+      </article>
+      <article class="mini-card">
+        <p class="mini-label">Часовой пояс</p>
+        <h3 class="mini-value">{{ organization.timezone }}</h3>
+      </article>
+    </div>
+
+    {% if organization_member.role == 'owner' or organization_member.role == 'admin' %}
+      <a class="app-button" href="{% url 'organizations:subscription_detail' organization.slug %}">
+        Подписка
+      </a>
+    {% endif %}
+  </section>
 {% endblock %}

@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 
+from activity_detection.models import ActivityAlert
 from dojo.models import AthleteGroupMembership, Group, Profile, Student
 
 from .mixins import OrganizationRoleRequiredMixin
@@ -205,6 +206,112 @@ class OrganizationMembershipViewTests(OrganizationTestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_attention_page_is_tenant_scoped(self):
+        self.create_membership(
+            self.member_user,
+            OrganizationMember.ROLE_COACH,
+        )
+        other_organization = Organization.objects.create(
+            name='Other Club',
+            slug='other-club',
+            owner=self.owner,
+        )
+        sport = Sport.objects.create(code='test-judo', name='Judo')
+        organization_sport = OrganizationSport.objects.create(
+            organization=self.organization,
+            sport=sport,
+            name='Judo',
+        )
+        other_sport = OrganizationSport.objects.create(
+            organization=other_organization,
+            sport=sport,
+            name='Other Judo',
+        )
+        branch = Branch.objects.create(
+            organization=self.organization,
+            name='Main',
+        )
+        other_branch = Branch.objects.create(
+            organization=other_organization,
+            name='Other',
+        )
+        group = Group.objects.create(
+            organization=self.organization,
+            branch=branch,
+            organization_sport=organization_sport,
+            coach=self.member_user,
+            name='Visible Group',
+        )
+        other_group = Group.objects.create(
+            organization=other_organization,
+            branch=other_branch,
+            organization_sport=other_sport,
+            coach=self.owner,
+            name='Hidden Group',
+        )
+        athlete = Student.objects.create(
+            organization=self.organization,
+            group=group,
+            first_name='Visible',
+            last_name='Athlete',
+            age=12,
+        )
+        hidden_athlete = Student.objects.create(
+            organization=other_organization,
+            group=other_group,
+            first_name='Hidden',
+            last_name='Athlete',
+            age=12,
+        )
+        ActivityAlert.objects.create(
+            organization=self.organization,
+            athlete=athlete,
+            group=group,
+            sport=sport,
+            risk_level=ActivityAlert.RISK_HIGH,
+            title='Visible risk',
+            explanation='Visible explanation',
+        )
+        ActivityAlert.objects.create(
+            organization=other_organization,
+            athlete=hidden_athlete,
+            group=other_group,
+            sport=sport,
+            risk_level=ActivityAlert.RISK_HIGH,
+            title='Hidden risk',
+            explanation='Hidden explanation',
+        )
+        self.client.force_login(self.member_user)
+
+        response = self.client.get(
+            reverse(
+                'organizations:attention_required',
+                kwargs={'organization_slug': self.organization.slug},
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Visible')
+        self.assertNotContains(response, 'Hidden')
+
+    def test_parent_dashboard_handles_empty_linked_children(self):
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.member_user,
+            role=OrganizationMember.ROLE_PARENT,
+        )
+        self.client.force_login(self.member_user)
+
+        response = self.client.get(
+            reverse(
+                'organizations:parent_dashboard',
+                kwargs={'organization_slug': self.organization.slug},
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Связанные дети пока не добавлены')
 
 
 class OwnerOnlyView(OrganizationRoleRequiredMixin, View):

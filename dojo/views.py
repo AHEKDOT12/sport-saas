@@ -14,6 +14,10 @@ from .forms import (
 )
 from .sport_services import get_student_sport_summary
 from .models import Group, PointEvent, Profile, Student, StudentAchievement
+from organizations.dashboard_services import (
+    get_coach_dashboard_context,
+    get_student_dashboard_context,
+)
 from .services import (
     award_student_achievement,
     create_point_event,
@@ -81,6 +85,10 @@ def coach_dashboard(request, organization_slug=None):
         {
             'organization': organization,
             'groups': groups,
+            'coach_dashboard': get_coach_dashboard_context(
+                organization,
+                request.user,
+            ),
         }
     )
 
@@ -757,6 +765,7 @@ def student_my_profile(request, organization_slug=None):
             'place': place,
             'sport_summary': sport_summary,
             'attendance_summary': get_athlete_attendance_summary(student),
+            'student_dashboard': get_student_dashboard_context(student),
         }
     )
 

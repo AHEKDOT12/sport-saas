@@ -7,6 +7,11 @@ from django.views.generic import TemplateView, View
 from .forms import InvitationForm, SubscriptionPlanSwitchForm
 from .mixins import OrganizationMemberRequiredMixin, OrganizationRoleRequiredMixin
 from .models import OrganizationMember
+from .dashboard_services import (
+    get_attention_page_context,
+    get_organization_dashboard_context,
+    get_parent_dashboard_context,
+)
 from .services import (
     accept_invitation,
     create_invitation,
@@ -19,6 +24,52 @@ from .services import (
 
 class OrganizationDashboardView(OrganizationMemberRequiredMixin, TemplateView):
     template_name = 'organizations/dashboard.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(get_organization_dashboard_context(self.organization))
+
+        return context
+
+
+class AttentionRequiredView(OrganizationRoleRequiredMixin, TemplateView):
+    template_name = 'organizations/attention_required.html'
+    allowed_organization_roles = (
+        OrganizationMember.ROLE_OWNER,
+        OrganizationMember.ROLE_ADMIN,
+        OrganizationMember.ROLE_COACH,
+        OrganizationMember.ROLE_ASSISTANT_COACH,
+    )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        filters = {
+            'branch': self.request.GET.get('branch', ''),
+            'sport': self.request.GET.get('sport', ''),
+            'group': self.request.GET.get('group', ''),
+            'trainer': self.request.GET.get('trainer', ''),
+            'risk': self.request.GET.get('risk', ''),
+            'status': self.request.GET.get('status', ''),
+            'period': self.request.GET.get('period', '30'),
+        }
+        context.update(get_attention_page_context(self.organization, filters))
+
+        return context
+
+
+class ParentDashboardView(OrganizationRoleRequiredMixin, TemplateView):
+    template_name = 'organizations/parent_dashboard.html'
+    allowed_organization_roles = (
+        OrganizationMember.ROLE_PARENT,
+    )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            get_parent_dashboard_context(self.organization, self.request.user)
+        )
+
+        return context
 
 
 class SubscriptionDetailView(OrganizationRoleRequiredMixin, TemplateView):

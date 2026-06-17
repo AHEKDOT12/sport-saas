@@ -1,0 +1,19 @@
+<article class="chart-card">
+  <h3 class="chart-title">{{ title }}</h3>
+
+  <div class="chart-list">
+    {% for row in rows %}
+      <div class="chart-row">
+        <div class="chart-row-heading">
+          <span>{{ row.label }}</span>
+          <strong>{{ row.value }}</strong>
+        </div>
+        <div class="chart-track">
+          <div class="chart-fill" style="width: {{ row.percent }}%;"></div>
+        </div>
+      </div>
+    {% empty %}
+      <p class="empty-text">Данных пока нет.</p>
+    {% endfor %}
+  </div>
+</article>
