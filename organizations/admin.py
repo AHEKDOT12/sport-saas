@@ -2,10 +2,13 @@ from django.contrib import admin
 
 from .models import (
     Branch,
+    Invitation,
     Organization,
     OrganizationMember,
     OrganizationSport,
+    OrganizationSubscription,
     Sport,
+    SubscriptionPlan,
 )
 
 
@@ -32,6 +35,18 @@ class BranchInline(admin.TabularInline):
     model = Branch
     extra = 0
     fields = ('name', 'address', 'is_active')
+
+
+class OrganizationSubscriptionInline(admin.StackedInline):
+    model = OrganizationSubscription
+    extra = 0
+    fields = (
+        'plan',
+        'status',
+        'trial_ends_at',
+        'starts_at',
+        'ends_at',
+    )
 
 
 @admin.register(Organization)
@@ -62,7 +77,51 @@ class OrganizationAdmin(admin.ModelAdmin):
         BranchInline,
         OrganizationSportInline,
         OrganizationMemberInline,
+        OrganizationSubscriptionInline,
     )
+
+
+@admin.register(SubscriptionPlan)
+class SubscriptionPlanAdmin(admin.ModelAdmin):
+    list_display = ('name', 'code', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'code')
+    prepopulated_fields = {'code': ('name',)}
+
+
+@admin.register(OrganizationSubscription)
+class OrganizationSubscriptionAdmin(admin.ModelAdmin):
+    list_display = (
+        'organization',
+        'plan',
+        'status',
+        'trial_ends_at',
+        'starts_at',
+        'ends_at',
+    )
+    list_filter = ('plan', 'status')
+    search_fields = ('organization__name', 'organization__slug')
+
+
+@admin.register(Invitation)
+class InvitationAdmin(admin.ModelAdmin):
+    list_display = (
+        'email',
+        'organization',
+        'role',
+        'status',
+        'invited_by',
+        'expires_at',
+        'accepted_at',
+    )
+    list_filter = ('organization', 'role', 'status', 'expires_at')
+    search_fields = (
+        'email',
+        'organization__name',
+        'organization__slug',
+        'token',
+    )
+    readonly_fields = ('token', 'created_at', 'accepted_at')
 
 
 @admin.register(OrganizationMember)

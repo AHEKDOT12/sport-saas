@@ -1,5 +1,11 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
+from django.utils.crypto import get_random_string
+
+
+def generate_invitation_token():
+    return get_random_string(48)
 
 
 class Organization(models.Model):
@@ -146,6 +152,151 @@ class OrganizationMember(models.Model):
             roles = [roles]
 
         return self.role in roles
+
+
+class SubscriptionPlan(models.Model):
+    CODE_FREE = 'free'
+    CODE_COACH = 'coach'
+    CODE_CLUB = 'club'
+
+    code = models.SlugField(
+        max_length=50,
+        unique=True,
+        verbose_name='Code',
+    )
+    name = models.CharField(max_length=100, verbose_name='Name')
+    limits = models.JSONField(default=dict, blank=True, verbose_name='Limits')
+    features = models.JSONField(default=dict, blank=True, verbose_name='Features')
+    is_active = models.BooleanField(default=True, verbose_name='Is active')
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'Subscription plan'
+        verbose_name_plural = 'Subscription plans'
+
+    def __str__(self):
+        return self.name
+
+
+class OrganizationSubscription(models.Model):
+    STATUS_TRIAL = 'trial'
+    STATUS_ACTIVE = 'active'
+    STATUS_PAST_DUE = 'past_due'
+    STATUS_CANCELED = 'canceled'
+    STATUS_EXPIRED = 'expired'
+
+    STATUS_CHOICES = [
+        (STATUS_TRIAL, 'Trial'),
+        (STATUS_ACTIVE, 'Active'),
+        (STATUS_PAST_DUE, 'Past due'),
+        (STATUS_CANCELED, 'Canceled'),
+        (STATUS_EXPIRED, 'Expired'),
+    ]
+
+    organization = models.OneToOneField(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='subscription',
+        verbose_name='Organization',
+    )
+    plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.PROTECT,
+        related_name='subscriptions',
+        verbose_name='Plan',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_TRIAL,
+        verbose_name='Status',
+    )
+    trial_ends_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Trial ends at',
+    )
+    starts_at = models.DateTimeField(default=timezone.now, verbose_name='Starts at')
+    ends_at = models.DateTimeField(null=True, blank=True, verbose_name='Ends at')
+
+    class Meta:
+        ordering = ['organization__name']
+        verbose_name = 'Organization subscription'
+        verbose_name_plural = 'Organization subscriptions'
+
+    def __str__(self):
+        return f'{self.organization}: {self.plan}'
+
+
+class Invitation(models.Model):
+    STATUS_PENDING = 'pending'
+    STATUS_ACCEPTED = 'accepted'
+    STATUS_EXPIRED = 'expired'
+    STATUS_CANCELED = 'canceled'
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_ACCEPTED, 'Accepted'),
+        (STATUS_EXPIRED, 'Expired'),
+        (STATUS_CANCELED, 'Canceled'),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='invitations',
+        verbose_name='Organization',
+    )
+    email = models.EmailField(verbose_name='Email')
+    role = models.CharField(
+        max_length=30,
+        choices=OrganizationMember.ROLE_CHOICES,
+        verbose_name='Role',
+    )
+    token = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_invitation_token,
+        verbose_name='Token',
+    )
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_organization_invitations',
+        verbose_name='Invited by',
+    )
+    expires_at = models.DateTimeField(verbose_name='Expires at')
+    accepted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Accepted at',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        verbose_name='Status',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Created at')
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['organization', 'status']),
+            models.Index(fields=['email', 'status']),
+            models.Index(fields=['token']),
+        ]
+        verbose_name = 'Invitation'
+        verbose_name_plural = 'Invitations'
+
+    def __str__(self):
+        return f'{self.email} -> {self.organization} ({self.role})'
+
+    @property
+    def is_expired(self):
+        return self.expires_at <= timezone.now()
 
 
 class Sport(models.Model):

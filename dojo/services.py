@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from organizations.models import Organization, OrganizationMember
+from organizations.services import ensure_limit_available
 
 from .models import (
     Attendance,
@@ -439,6 +440,8 @@ def get_athlete_attendance_summary(athlete):
 
 
 def create_student_for_group(group, cleaned_data):
+    ensure_limit_available(group.organization, 'athletes')
+
     user = None
 
     if cleaned_data.get('username'):

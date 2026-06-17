@@ -51,4 +51,15 @@
       </article>
     </div>
   </section>
+
+  {% if organization_member.role == 'owner' or organization_member.role == 'admin' %}
+    <section class="action-panel">
+      <a
+        class="app-button"
+        href="{% url 'organizations:subscription_detail' organization.slug %}"
+      >
+        Текущий тариф
+      </a>
+    </section>
+  {% endif %}
 {% endblock %}

@@ -1,14 +1,34 @@
 from django.contrib.auth.models import AnonymousUser, User
-from django.core.exceptions import PermissionDenied
+from django.core import mail
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 
+from dojo.models import AthleteGroupMembership, Group, Profile, Student
+
 from .mixins import OrganizationRoleRequiredMixin
-from .models import Organization, OrganizationMember
-from .services import get_organization_by_slug
+from .models import (
+    Branch,
+    Invitation,
+    Organization,
+    OrganizationMember,
+    OrganizationSport,
+    OrganizationSubscription,
+    Sport,
+    SubscriptionPlan,
+)
+from .services import (
+    accept_invitation,
+    create_invitation,
+    ensure_limit_available,
+    get_limit_usage,
+    get_organization_by_slug,
+    switch_subscription_plan,
+)
 
 
 class OrganizationTestCase(TestCase):
@@ -232,3 +252,199 @@ class OrganizationRoleMixinTests(OrganizationTestCase):
         response = self.get_response_for_user(AnonymousUser())
 
         self.assertEqual(response.status_code, 302)
+
+
+class OrganizationSaaSTests(OrganizationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.owner.email = 'owner@example.com'
+        self.owner.save(update_fields=['email'])
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.owner,
+            role=OrganizationMember.ROLE_OWNER,
+        )
+        self.judo, created = Sport.objects.get_or_create(
+            code='judo',
+            defaults={'name': 'Дзюдо'},
+        )
+        self.organization_sport, created = OrganizationSport.objects.get_or_create(
+            organization=self.organization,
+            sport=self.judo,
+            defaults={'name': 'Дзюдо'},
+        )
+        self.branch = Branch.objects.create(
+            organization=self.organization,
+            name='Main',
+        )
+        self.group = Group.objects.create(
+            organization=self.organization,
+            branch=self.branch,
+            organization_sport=self.organization_sport,
+            coach=self.owner,
+            name='Main group',
+        )
+
+    def create_athlete(self, index):
+        user = User.objects.create_user(
+            username=f'athlete-{index}',
+            password='password123',
+        )
+        Profile.objects.create(
+            user=user,
+            role=Profile.ROLE_STUDENT,
+            organization=self.organization,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=user,
+            role=OrganizationMember.ROLE_ATHLETE,
+        )
+        student = Student.objects.create(
+            user=user,
+            group=self.group,
+            organization=self.organization,
+            first_name='Athlete',
+            last_name=str(index),
+            age=12,
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
+        )
+        AthleteGroupMembership.objects.create(
+            athlete=student,
+            group=self.group,
+            is_active=True,
+        )
+
+        return student
+
+    def test_seeded_free_plan_limits_are_available(self):
+        usage = get_limit_usage(self.organization)
+
+        self.assertEqual(usage['plan'].code, SubscriptionPlan.CODE_FREE)
+        self.assertEqual(usage['sports']['limit'], 1)
+        self.assertEqual(usage['coaches']['limit'], 1)
+        self.assertEqual(usage['athletes']['limit'], 30)
+
+    def test_free_plan_rejects_athletes_over_limit(self):
+        for index in range(30):
+            self.create_athlete(index)
+
+        with self.assertRaises(ValidationError):
+            ensure_limit_available(self.organization, 'athletes')
+
+    @override_settings(
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'
+    )
+    def test_invitation_has_unique_token_and_sends_email(self):
+        coach_plan = SubscriptionPlan.objects.get(code=SubscriptionPlan.CODE_COACH)
+        switch_subscription_plan(self.organization, coach_plan)
+
+        invitation = create_invitation(
+            organization=self.organization,
+            email='coach@example.com',
+            role=OrganizationMember.ROLE_COACH,
+            invited_by=self.owner,
+        )
+
+        self.assertTrue(invitation.token)
+        self.assertEqual(Invitation.objects.filter(token=invitation.token).count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(invitation.token, mail.outbox[0].body)
+
+    def test_free_plan_rejects_coach_invitation_over_limit(self):
+        with self.assertRaises(ValidationError):
+            create_invitation(
+                organization=self.organization,
+                email='coach@example.com',
+                role=OrganizationMember.ROLE_COACH,
+                invited_by=self.owner,
+            )
+
+    def test_accept_invitation_creates_membership(self):
+        invited_user = User.objects.create_user(
+            username='invited-athlete',
+            email='athlete@example.com',
+            password='password123',
+        )
+        invitation = Invitation.objects.create(
+            organization=self.organization,
+            email='athlete@example.com',
+            role=OrganizationMember.ROLE_ATHLETE,
+            invited_by=self.owner,
+            expires_at=timezone.now() + timezone.timedelta(days=7),
+        )
+
+        accept_invitation(invitation, invited_user)
+
+        invitation.refresh_from_db()
+        self.assertEqual(invitation.status, Invitation.STATUS_ACCEPTED)
+        self.assertIsNotNone(invitation.accepted_at)
+        self.assertTrue(
+            OrganizationMember.objects.filter(
+                organization=self.organization,
+                user=invited_user,
+                role=OrganizationMember.ROLE_ATHLETE,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_public_invitation_accept_view_requires_login_then_accepts(self):
+        invited_user = User.objects.create_user(
+            username='view-invited',
+            email='view-invited@example.com',
+            password='password123',
+        )
+        invitation = Invitation.objects.create(
+            organization=self.organization,
+            email='view-invited@example.com',
+            role=OrganizationMember.ROLE_VIEWER,
+            invited_by=self.owner,
+            expires_at=timezone.now() + timezone.timedelta(days=7),
+        )
+        url = reverse(
+            'organization_invitation_accept',
+            kwargs={'token': invitation.token},
+        )
+
+        anonymous_response = self.client.get(url)
+        self.assertEqual(anonymous_response.status_code, 302)
+        self.assertIn('/login/', anonymous_response['Location'])
+
+        self.client.force_login(invited_user)
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            OrganizationMember.objects.filter(
+                organization=self.organization,
+                user=invited_user,
+                role=OrganizationMember.ROLE_VIEWER,
+            ).exists()
+        )
+
+    def test_admin_can_open_and_switch_subscription_plan(self):
+        self.client.force_login(self.owner)
+        detail_response = self.client.get(
+            reverse(
+                'organizations:subscription_detail',
+                kwargs={'organization_slug': self.organization.slug},
+            )
+        )
+
+        club_plan = SubscriptionPlan.objects.get(code=SubscriptionPlan.CODE_CLUB)
+        switch_response = self.client.post(
+            reverse(
+                'organizations:subscription_switch',
+                kwargs={'organization_slug': self.organization.slug},
+            ),
+            {'plan': club_plan.id},
+        )
+
+        subscription = OrganizationSubscription.objects.get(
+            organization=self.organization,
+        )
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(switch_response.status_code, 302)
+        self.assertEqual(subscription.plan, club_plan)
+        self.assertEqual(subscription.status, OrganizationSubscription.STATUS_ACTIVE)

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Тариф — {{ organization.name }} — Judo Skill
+{% endblock %}
+
+{% block content %}
+  <section class="screen-header">
+    <div>
+      <p class="eyebrow">SaaS</p>
+      <h1 class="screen-title">
+        {{ subscription.plan.name }}
+      </h1>
+      <p class="group-meta">
+        {{ subscription.get_status_display }}
+      </p>
+    </div>
+
+    <a
+      class="logout-link"
+      href="{% url 'organizations:dashboard' organization.slug %}"
+    >
+      Назад
+    </a>
+  </section>
+
+  <section class="info-grid">
+    <article class="mini-card">
+      <p class="mini-label">Виды спорта</p>
+      <h3 class="mini-value">
+        {{ limit_usage.sports.used }} / {{ limit_usage.sports.limit|default:"∞" }}
+      </h3>
+    </article>
+
+    <article class="mini-card">
+      <p class="mini-label">Тренеры</p>
+      <h3 class="mini-value">
+        {{ limit_usage.coaches.used }} / {{ limit_usage.coaches.limit|default:"∞" }}
+      </h3>
+    </article>
+
+    <article class="mini-card">
+      <p class="mini-label">Спортсмены</p>
+      <h3 class="mini-value">
+        {{ limit_usage.athletes.used }} / {{ limit_usage.athletes.limit|default:"∞" }}
+      </h3>
+    </article>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Демо-переключение тарифа</h2>
+
+    <form
+      class="app-form"
+      method="post"
+      action="{% url 'organizations:subscription_switch' organization.slug %}"
+    >
+      {% csrf_token %}
+      {% for field in plan_form %}
+        <div class="form-group">
+          <label class="form-label" for="{{ field.id_for_label }}">
+            {{ field.label }}
+          </label>
+          {{ field }}
+        </div>
+      {% endfor %}
+      <button class="app-button" type="submit">
+        Переключить тариф
+      </button>
+    </form>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Приглашение</h2>
+
+    <form
+      class="app-form"
+      method="post"
+      action="{% url 'organizations:invitation_create' organization.slug %}"
+    >
+      {% csrf_token %}
+      {% for field in invitation_form %}
+        <div class="form-group">
+          <label class="form-label" for="{{ field.id_for_label }}">
+            {{ field.label }}
+          </label>
+          {{ field }}
+        </div>
+      {% endfor %}
+      <button class="app-button" type="submit">
+        Отправить приглашение
+      </button>
+    </form>
+  </section>
+
+  <section class="app-card content-section">
+    <h2 class="section-title">Ожидают принятия</h2>
+
+    <div class="achievement-list">
+      {% for invitation in pending_invitations %}
+        <div class="achievement-item">
+          <div>
+            <h3 class="achievement-title">
+              {{ invitation.email }}
+            </h3>
+            <p class="achievement-description">
+              {{ invitation.get_role_display }} · до {{ invitation.expires_at|date:"d.m.Y H:i" }}
+            </p>
+          </div>
+        </div>
+      {% empty %}
+        <p class="empty-text">
+          Активных приглашений нет.
+        </p>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}
