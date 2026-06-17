@@ -1,6 +1,10 @@
 from datetime import timedelta
+import csv
+import json
+import tempfile
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
@@ -25,6 +29,8 @@ from organizations.models import (
 )
 
 from .models import ActivityAlert
+from .dataset import DATASET_FIELDS, export_activity_dataset
+from .demo_data import DEMO_PREFIX
 from .services import analyze_athlete, calculate_athlete_metrics
 
 
@@ -267,3 +273,132 @@ class ActivityDetectionRuleTests(ActivityDetectionTestCase):
 
         self.assertEqual(metrics['consecutive_absences'], 0)
         self.assertEqual(metrics['excused_or_exempt_current_30d'], 2)
+
+
+class ActivityDatasetExportTests(ActivityDetectionTestCase):
+    def test_export_dataset_does_not_include_personal_or_medical_data(self):
+        athlete = self.create_athlete('dataset-athlete')
+        athlete.first_name = 'PrivateName'
+        athlete.last_name = 'SecretLast'
+        athlete.birth_date = self.now.date() - timedelta(days=4000)
+        athlete.emergency_contact = 'private-phone-123'
+        athlete.medical_restrictions = 'private-medical-note'
+        athlete.save(
+            update_fields=[
+                'first_name',
+                'last_name',
+                'birth_date',
+                'emergency_contact',
+                'medical_restrictions',
+            ]
+        )
+        athlete.user.email = 'private@example.test'
+        athlete.user.save(update_fields=['email'])
+        self.create_session_with_attendance(
+            athlete,
+            10,
+            Attendance.STATUS_PRESENT,
+        )
+        self.create_session_with_attendance(
+            athlete,
+            40,
+            Attendance.STATUS_PRESENT,
+        )
+        self.create_points(athlete, 10, 25)
+        self.create_points(athlete, 40, 20)
+        self.create_achievement(athlete, 8)
+
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = f'{directory}/dataset.csv'
+            rows = export_activity_dataset(
+                organization_slug=self.organization.slug,
+                date_from=(self.now.date() - timedelta(days=30)).isoformat(),
+                date_to=self.now.date().isoformat(),
+                sport_code='judo',
+                output_format='csv',
+                output_path=csv_path,
+            )
+            with open(csv_path, encoding='utf-8') as file:
+                content = file.read()
+                file.seek(0)
+                exported_rows = list(csv.DictReader(file))
+
+            self.assertEqual(list(exported_rows[0].keys()), DATASET_FIELDS)
+            self.assertEqual(len(rows), 1)
+            self.assertNotIn('PrivateName', content)
+            self.assertNotIn('SecretLast', content)
+            self.assertNotIn('private@example.test', content)
+            self.assertNotIn('private-phone-123', content)
+            self.assertNotIn('private-medical-note', content)
+
+    def test_export_dataset_writes_json(self):
+        athlete = self.create_athlete('dataset-json-athlete')
+        self.create_session_with_attendance(
+            athlete,
+            10,
+            Attendance.STATUS_PRESENT,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            json_path = f'{directory}/dataset.json'
+            export_activity_dataset(
+                organization_slug=self.organization.slug,
+                date_from=(self.now.date() - timedelta(days=30)).isoformat(),
+                date_to=self.now.date().isoformat(),
+                sport_code=None,
+                output_format='json',
+                output_path=json_path,
+            )
+            with open(json_path, encoding='utf-8') as file:
+                payload = json.load(file)
+
+        self.assertEqual(set(payload[0].keys()), set(DATASET_FIELDS))
+        self.assertEqual(payload[0]['sport_code'], 'judo')
+
+
+class DemoDataGenerationTests(TestCase):
+    def test_generate_demo_data_creates_marked_isolated_organizations(self):
+        call_command('generate_demo_data')
+
+        olimp = Organization.objects.get(slug='demo-olimp')
+        start = Organization.objects.get(slug='demo-start')
+
+        self.assertEqual(olimp.name, 'Академия спорта Олимп')
+        self.assertEqual(start.name, 'Спортивный клуб Старт')
+        self.assertTrue(olimp.branding_settings['is_demo'])
+        self.assertTrue(start.branding_settings['is_demo'])
+        self.assertEqual(olimp.organization_sports.count(), 4)
+        self.assertEqual(olimp.branches.count(), 2)
+        self.assertGreaterEqual(olimp.groups.count(), 8)
+        self.assertGreaterEqual(
+            olimp.members.filter(
+                role__in=[
+                    OrganizationMember.ROLE_OWNER,
+                    OrganizationMember.ROLE_COACH,
+                ],
+            ).count(),
+            6,
+        )
+        self.assertGreaterEqual(olimp.students.count(), 80)
+        self.assertGreaterEqual(start.students.count(), 32)
+
+        self.assertFalse(
+            start.students.filter(group__organization=olimp).exists()
+        )
+        self.assertFalse(
+            olimp.training_sessions.filter(group__organization=start).exists()
+        )
+        self.assertTrue(
+            olimp.students.filter(notes__contains=DEMO_PREFIX).exists()
+        )
+        self.assertTrue(
+            olimp.training_sessions.filter(topic__contains=DEMO_PREFIX).exists()
+        )
+        self.assertTrue(
+            olimp.point_events.filter(comment__contains=DEMO_PREFIX).exists()
+        )
+        self.assertTrue(
+            olimp.student_achievements.filter(
+                coach_comment__contains=DEMO_PREFIX,
+            ).exists()
+        )
