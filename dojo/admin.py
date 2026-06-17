@@ -6,6 +6,7 @@ from .models import (
     AthleteGroupMembership,
     Group,
     PointEvent,
+    PointRule,
     Profile,
     Student,
     StudentAchievement,
@@ -63,10 +64,10 @@ class StudentAdmin(admin.ModelAdmin):
         'age',
         'status',
         'total_points',
-        'belt',
+        'sport_level',
         'created_at',
     )
-    list_filter = ('organization', 'group', 'status', 'gender', 'belt')
+    list_filter = ('organization', 'group', 'status', 'gender', 'sport_level')
     search_fields = (
         'first_name',
         'last_name',
@@ -151,38 +152,90 @@ class AttendanceAdmin(admin.ModelAdmin):
     )
 
 
+@admin.register(PointRule)
+class PointRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        'name',
+        'organization',
+        'organization_sport',
+        'sport',
+        'points',
+        'category',
+        'importance',
+        'is_active',
+        'is_default',
+    )
+    list_filter = (
+        'organization',
+        'organization_sport',
+        'sport',
+        'category',
+        'importance',
+        'is_active',
+        'is_default',
+    )
+    search_fields = ('name', 'description', 'organization__name')
+
+
 @admin.register(PointEvent)
 class PointEventAdmin(admin.ModelAdmin):
     list_display = (
-        'student',
+        'athlete',
+        'group',
         'organization',
-        'coach',
+        'created_by',
+        'point_rule',
         'points',
+        'category',
+        'importance',
         'comment',
         'created_at',
     )
-    list_filter = ('organization', 'coach', 'created_at')
+    list_filter = (
+        'organization',
+        'group',
+        'point_rule',
+        'category',
+        'importance',
+        'created_by',
+        'created_at',
+    )
     search_fields = (
-        'student__first_name',
-        'student__last_name',
+        'athlete__first_name',
+        'athlete__last_name',
         'organization__name',
         'comment',
     )
 
     def save_model(self, request, obj, form, change):
-        if obj.student_id:
-            obj.organization = obj.student.organization
+        athlete = obj.athlete or obj.student
+
+        if athlete is not None:
+            obj.student = athlete
+            obj.athlete = athlete
+            obj.organization = athlete.organization
+
+            if obj.group_id is None:
+                obj.group = athlete.group
+
+        if obj.created_by_id is None:
+            obj.created_by = obj.coach
+
+        if obj.coach_id is None:
+            obj.coach = obj.created_by
 
         super().save_model(request, obj, form, change)
-        recalculate_student_points(obj.student)
+
+        if athlete is not None:
+            recalculate_student_points(athlete)
 
     def delete_model(self, request, obj):
-        student = obj.student
+        student = obj.athlete or obj.student
         super().delete_model(request, obj)
         recalculate_student_points(student)
 
     def delete_queryset(self, request, queryset):
-        students = list({event.student for event in queryset})
+        students = list({event.athlete or event.student for event in queryset})
         super().delete_queryset(request, queryset)
 
         for student in students:
@@ -191,9 +244,16 @@ class PointEventAdmin(admin.ModelAdmin):
 
 @admin.register(Achievement)
 class AchievementAdmin(admin.ModelAdmin):
-    list_display = ('title', 'organization', 'description', 'icon')
-    list_filter = ('organization',)
-    search_fields = ('title', 'organization__name')
+    list_display = (
+        'title',
+        'organization',
+        'organization_sport',
+        'sport',
+        'importance',
+        'icon',
+    )
+    list_filter = ('organization', 'organization_sport', 'sport', 'importance')
+    search_fields = ('title', 'organization__name', 'description')
 
 
 @admin.register(StudentAchievement)
@@ -202,10 +262,11 @@ class StudentAchievementAdmin(admin.ModelAdmin):
         'student',
         'organization',
         'achievement',
+        'importance',
         'awarded_by',
         'awarded_at',
     )
-    list_filter = ('organization', 'achievement', 'awarded_at')
+    list_filter = ('organization', 'achievement', 'importance', 'awarded_at')
     search_fields = (
         'student__first_name',
         'student__last_name',

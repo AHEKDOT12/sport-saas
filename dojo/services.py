@@ -13,6 +13,7 @@ from .models import (
     AthleteGroupMembership,
     Group,
     PointEvent,
+    PointRule,
     Profile,
     Student,
     StudentAchievement,
@@ -21,6 +22,7 @@ from .models import (
 from .sport_services import (
     build_student_sport_data,
     get_student_belt,
+    get_student_sport_level,
     update_student_sport_data,
 )
 
@@ -177,12 +179,12 @@ def get_coach_point_event_or_404(user, organization, event_id, queryset=None):
 
     return get_object_or_404(
         queryset.filter(
-            Q(student__group__coach=user)
+            Q(athlete__group__coach=user)
+            | Q(athlete__group__additional_trainers=user)
+            | Q(student__group__coach=user)
             | Q(student__group__additional_trainers=user),
             id=event_id,
             organization=organization,
-            student__organization=organization,
-            student__group__organization=organization,
         ).distinct(),
     )
 
@@ -473,6 +475,7 @@ def create_student_for_group(group, cleaned_data):
         emergency_contact=cleaned_data.get('emergency_contact', ''),
         medical_restrictions=cleaned_data.get('medical_restrictions', ''),
         belt=get_student_belt(group, cleaned_data),
+        sport_level=get_student_sport_level(group, cleaned_data),
         sport_data=build_student_sport_data(group, cleaned_data),
         total_points=0,
     )
@@ -504,42 +507,126 @@ def update_student_from_form(student, form):
     return student
 
 
+def get_point_rule_queryset_for_athlete(student):
+    organization_sport = student.group.organization_sport
+
+    return PointRule.objects.filter(
+        organization=student.organization,
+        is_active=True,
+    ).filter(
+        Q(organization_sport=organization_sport)
+        | Q(sport=organization_sport.sport)
+        | Q(organization_sport__isnull=True, sport__isnull=True)
+    )
+
+
+def apply_point_rule_to_event(point_event):
+    if point_event.point_rule_id:
+        point_event.points = point_event.point_rule.points
+        point_event.category = point_event.point_rule.category
+        point_event.importance = point_event.point_rule.importance
+
+    return point_event
+
+
 def create_point_event(student, coach, cleaned_data):
+    point_rule = cleaned_data.get('point_rule')
+    training_session = cleaned_data.get('training_session')
+    group = training_session.group if training_session else student.group
+
+    if group.organization_id != student.organization_id:
+        raise PermissionDenied
+
+    validate_athlete_group_membership(student, group)
+
+    if point_rule is not None and point_rule.organization_id != student.organization_id:
+        raise PermissionDenied
+
+    if training_session is not None:
+        if training_session.organization_id != student.organization_id:
+            raise PermissionDenied
+
+        if training_session.group_id != group.id:
+            raise PermissionDenied
+
     point_event = PointEvent.objects.create(
         student=student,
+        athlete=student,
+        group=group,
+        training_session=training_session,
+        point_rule=point_rule,
         coach=coach,
+        created_by=coach,
         organization=student.organization,
         points=cleaned_data['points'],
+        category=cleaned_data.get('category', PointRule.CATEGORY_OTHER),
+        importance=cleaned_data.get(
+            'importance',
+            PointRule.IMPORTANCE_MEDIUM,
+        ),
         comment=cleaned_data['comment'],
     )
+    apply_point_rule_to_event(point_event)
+    point_event.save()
     recalculate_student_points(student)
 
     return point_event
 
 
 def update_point_event(point_event, form):
+    old_student = point_event.athlete or point_event.student
     point_event = form.save(commit=False)
-    point_event.organization = point_event.student.organization
+    athlete = point_event.athlete or point_event.student
+    point_event.organization = athlete.organization
+    point_event.student = athlete
+    point_event.athlete = athlete
+    point_event.group = (
+        point_event.training_session.group
+        if point_event.training_session_id
+        else athlete.group
+    )
+    point_event.coach = point_event.created_by or point_event.coach
+    point_event.created_by = point_event.created_by or point_event.coach
+    apply_point_rule_to_event(point_event)
     point_event.save()
-    recalculate_student_points(point_event.student)
+    recalculate_student_points(old_student)
+    recalculate_student_points(athlete)
 
     return point_event
 
 
 def delete_point_event(point_event):
-    student = point_event.student
+    student = point_event.athlete or point_event.student
     point_event.delete()
     recalculate_student_points(student)
 
     return student
 
 
-def award_student_achievement(student, achievement, awarded_by):
+def award_student_achievement(
+    student,
+    achievement,
+    awarded_by,
+    coach_comment='',
+):
+    organization_sport = student.group.organization_sport
+
+    if achievement.organization_id not in (None, student.organization_id):
+        raise PermissionDenied
+
+    if achievement.organization_sport_id not in (None, organization_sport.id):
+        raise PermissionDenied
+
+    if achievement.sport_id not in (None, organization_sport.sport_id):
+        raise PermissionDenied
+
     return StudentAchievement.objects.create(
         student=student,
         achievement=achievement,
         organization=student.organization,
         awarded_by=awarded_by,
+        importance=achievement.importance,
+        coach_comment=coach_comment,
     )
 
 
@@ -583,7 +670,9 @@ def get_rank_info(total_points):
 
 
 def recalculate_student_points(student):
-    total_points = student.point_events.aggregate(
+    total_points = PointEvent.objects.filter(
+        Q(athlete=student) | Q(student=student),
+    ).distinct().aggregate(
         total=Sum('points')
     )['total'] or 0
 

@@ -10,6 +10,7 @@ from .models import (
     Attendance,
     Group,
     PointEvent,
+    PointRule,
     Profile,
     Student,
     StudentAchievement,
@@ -114,12 +115,25 @@ class GroupForm(forms.ModelForm):
 class PointEventForm(forms.ModelForm):
     class Meta:
         model = PointEvent
-        fields = ('points', 'comment')
+        fields = (
+            'point_rule',
+            'training_session',
+            'points',
+            'category',
+            'importance',
+            'comment',
+        )
         labels = {
+            'point_rule': 'Правило начисления',
+            'training_session': 'Занятие',
             'points': 'Количество очков',
+            'category': 'Категория',
+            'importance': 'Важность',
             'comment': 'Комментарий',
         }
         widgets = {
+            'point_rule': forms.Select(attrs={'class': 'form-input'}),
+            'training_session': forms.Select(attrs={'class': 'form-input'}),
             'points': forms.NumberInput(
                 attrs={
                     'class': 'form-input',
@@ -133,7 +147,54 @@ class PointEventForm(forms.ModelForm):
                     'rows': 4,
                 }
             ),
+            'category': forms.Select(attrs={'class': 'form-input'}),
+            'importance': forms.Select(attrs={'class': 'form-input'}),
         }
+
+    def __init__(self, *args, student=None, organization=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if student is None and self.instance is not None:
+            student = self.instance.athlete or self.instance.student
+
+        if organization is None and student is not None:
+            organization = student.organization
+
+        if student is not None:
+            self.instance.student = student
+            self.instance.athlete = student
+
+            if self.instance.group_id is None:
+                self.instance.group = student.group
+
+        if organization is not None:
+            self.instance.organization = organization
+
+        self.fields['point_rule'].queryset = PointRule.objects.none()
+        self.fields['training_session'].queryset = TrainingSession.objects.none()
+        self.fields['point_rule'].required = False
+        self.fields['training_session'].required = False
+
+        if student is not None and organization is not None:
+            organization_sport = student.group.organization_sport
+            self.fields['point_rule'].queryset = (
+                PointRule.objects
+                .filter(organization=organization, is_active=True)
+                .filter(
+                    Q(organization_sport=organization_sport)
+                    | Q(sport=organization_sport.sport)
+                    | Q(organization_sport__isnull=True, sport__isnull=True)
+                )
+                .select_related('organization_sport', 'sport')
+            )
+            self.fields['training_session'].queryset = (
+                TrainingSession.objects
+                .filter(
+                    organization=organization,
+                    group=student.group,
+                )
+                .select_related('group')
+            )
 
     def clean_comment(self):
         comment = self.cleaned_data.get('comment', '').strip()
@@ -285,14 +346,21 @@ class AttendanceBulkForm(forms.Form):
 class StudentAchievementForm(forms.ModelForm):
     class Meta:
         model = StudentAchievement
-        fields = ('achievement',)
+        fields = ('achievement', 'coach_comment')
         labels = {
             'achievement': 'Достижение',
+            'coach_comment': 'Комментарий тренера',
         }
         widgets = {
             'achievement': forms.Select(
                 attrs={
                     'class': 'form-input',
+                }
+            ),
+            'coach_comment': forms.Textarea(
+                attrs={
+                    'class': 'form-input form-textarea',
+                    'rows': 3,
                 }
             ),
         }
@@ -312,7 +380,15 @@ class StudentAchievementForm(forms.ModelForm):
                 organization = student.organization
 
             if organization is not None:
-                queryset = queryset.filter(organization=organization)
+                organization_sport = student.group.organization_sport
+                queryset = queryset.filter(
+                    Q(organization=organization)
+                    | Q(organization__isnull=True)
+                ).filter(
+                    Q(organization_sport=organization_sport)
+                    | Q(sport=organization_sport.sport)
+                    | Q(organization_sport__isnull=True, sport__isnull=True)
+                )
 
             self.fields['achievement'].queryset = queryset
 

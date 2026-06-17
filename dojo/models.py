@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from organizations.models import Branch, Organization, OrganizationSport
+from organizations.models import Branch, Organization, OrganizationSport, Sport
 
 
 class Profile(models.Model):
@@ -265,6 +265,11 @@ class Student(models.Model):
         default=BELT_WHITE,
         verbose_name='Пояс'
     )
+    sport_level = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name='Спортивный уровень',
+    )
     avatar_emoji = models.CharField(
         max_length=10,
         choices=AVATAR_CHOICES,
@@ -515,6 +520,110 @@ class Attendance(models.Model):
             raise ValidationError(errors)
 
 
+class PointRule(models.Model):
+    CATEGORY_ATTENDANCE = 'attendance'
+    CATEGORY_DISCIPLINE = 'discipline'
+    CATEGORY_TECHNIQUE = 'technique'
+    CATEGORY_PHYSICAL = 'physical'
+    CATEGORY_COMPETITION = 'competition'
+    CATEGORY_PERSONAL_RECORD = 'personal_record'
+    CATEGORY_TEAM_RESULT = 'team_result'
+    CATEGORY_EXAM = 'exam'
+    CATEGORY_OTHER = 'other'
+
+    CATEGORY_CHOICES = [
+        (CATEGORY_ATTENDANCE, 'Посещаемость'),
+        (CATEGORY_DISCIPLINE, 'Дисциплина'),
+        (CATEGORY_TECHNIQUE, 'Техника'),
+        (CATEGORY_PHYSICAL, 'Физическая подготовка'),
+        (CATEGORY_COMPETITION, 'Соревнования'),
+        (CATEGORY_PERSONAL_RECORD, 'Личный рекорд'),
+        (CATEGORY_TEAM_RESULT, 'Командный результат'),
+        (CATEGORY_EXAM, 'Экзамен'),
+        (CATEGORY_OTHER, 'Другое'),
+    ]
+
+    IMPORTANCE_SMALL = 'small'
+    IMPORTANCE_MEDIUM = 'medium'
+    IMPORTANCE_MAJOR = 'major'
+
+    IMPORTANCE_CHOICES = [
+        (IMPORTANCE_SMALL, 'Малое'),
+        (IMPORTANCE_MEDIUM, 'Среднее'),
+        (IMPORTANCE_MAJOR, 'Важное'),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='point_rules',
+        verbose_name='Организация',
+    )
+    organization_sport = models.ForeignKey(
+        OrganizationSport,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='point_rules',
+        verbose_name='Спортивное направление организации',
+    )
+    sport = models.ForeignKey(
+        Sport,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='point_rules',
+        verbose_name='Вид спорта',
+    )
+    name = models.CharField(max_length=150, verbose_name='Название')
+    description = models.TextField(blank=True, verbose_name='Описание')
+    points = models.IntegerField(verbose_name='Очки')
+    category = models.CharField(
+        max_length=30,
+        choices=CATEGORY_CHOICES,
+        default=CATEGORY_OTHER,
+        verbose_name='Категория',
+    )
+    importance = models.CharField(
+        max_length=20,
+        choices=IMPORTANCE_CHOICES,
+        default=IMPORTANCE_MEDIUM,
+        verbose_name='Важность',
+    )
+    is_active = models.BooleanField(default=True, verbose_name='Активно')
+    is_default = models.BooleanField(default=False, verbose_name='По умолчанию')
+
+    class Meta:
+        ordering = ['organization__name', 'organization_sport__name', 'name']
+        indexes = [
+            models.Index(fields=['organization', 'category']),
+            models.Index(fields=['organization_sport', 'is_active']),
+            models.Index(fields=['sport', 'is_active']),
+        ]
+        verbose_name = 'Правило начисления баллов'
+        verbose_name_plural = 'Правила начисления баллов'
+
+    def __str__(self):
+        return f'{self.name} ({self.points})'
+
+    def clean(self):
+        errors = {}
+
+        if self.organization_sport_id:
+            if self.organization_sport.organization_id != self.organization_id:
+                errors['organization_sport'] = (
+                    'Спортивное направление должно принадлежать организации.'
+                )
+
+            if self.sport_id and self.organization_sport.sport_id != self.sport_id:
+                errors['sport'] = (
+                    'Вид спорта должен совпадать со спортивным направлением.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+
 class PointEvent(models.Model):
     student = models.ForeignKey(
         Student,
@@ -528,6 +637,38 @@ class PointEvent(models.Model):
         related_name='created_point_events',
         verbose_name='Тренер'
     )
+    athlete = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='game_point_events',
+        verbose_name='Спортсмен',
+    )
+    group = models.ForeignKey(
+        Group,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='point_events',
+        verbose_name='Группа',
+    )
+    training_session = models.ForeignKey(
+        TrainingSession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='point_events',
+        verbose_name='Занятие',
+    )
+    point_rule = models.ForeignKey(
+        PointRule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='point_events',
+        verbose_name='Правило начисления',
+    )
     organization = models.ForeignKey(
         Organization,
         on_delete=models.PROTECT,
@@ -539,6 +680,26 @@ class PointEvent(models.Model):
     )
     comment = models.TextField(
         verbose_name='Комментарий'
+    )
+    category = models.CharField(
+        max_length=30,
+        choices=PointRule.CATEGORY_CHOICES,
+        default=PointRule.CATEGORY_OTHER,
+        verbose_name='Категория',
+    )
+    importance = models.CharField(
+        max_length=20,
+        choices=PointRule.IMPORTANCE_CHOICES,
+        default=PointRule.IMPORTANCE_MEDIUM,
+        verbose_name='Важность',
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='created_game_point_events',
+        verbose_name='Кто создал',
     )
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -555,15 +716,71 @@ class PointEvent(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f'{self.student}: {self.points} очков'
+        athlete = self.athlete or self.student
+        return f'{athlete}: {self.points} очков'
+
+    def clean(self):
+        errors = {}
+        athlete = None
+
+        if self.athlete_id:
+            athlete = self.athlete
+        elif self.student_id:
+            athlete = self.student
+
+        group = self.group if self.group_id else getattr(athlete, 'group', None)
+
+        if athlete and athlete.organization_id != self.organization_id:
+            errors['athlete'] = 'Спортсмен должен принадлежать организации.'
+
+        if group and group.organization_id != self.organization_id:
+            errors['group'] = 'Группа должна принадлежать организации.'
+
+        if self.training_session_id:
+            if self.training_session.organization_id != self.organization_id:
+                errors['training_session'] = (
+                    'Занятие должно принадлежать организации.'
+                )
+
+            if group and self.training_session.group_id != group.id:
+                errors['training_session'] = (
+                    'Занятие должно относиться к группе начисления.'
+                )
+
+        if self.point_rule_id:
+            if self.point_rule.organization_id != self.organization_id:
+                errors['point_rule'] = (
+                    'Правило начисления должно принадлежать организации.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
 
 
 class Achievement(models.Model):
     organization = models.ForeignKey(
         Organization,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name='achievements',
         verbose_name='Организация',
+    )
+    organization_sport = models.ForeignKey(
+        OrganizationSport,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='achievements',
+        verbose_name='Спортивное направление организации',
+    )
+    sport = models.ForeignKey(
+        Sport,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='achievements',
+        verbose_name='Вид спорта',
     )
     title = models.CharField(
         max_length=100,
@@ -578,6 +795,12 @@ class Achievement(models.Model):
         blank=True,
         verbose_name='Иконка'
     )
+    importance = models.CharField(
+        max_length=20,
+        choices=PointRule.IMPORTANCE_CHOICES,
+        default=PointRule.IMPORTANCE_MEDIUM,
+        verbose_name='Важность',
+    )
 
     class Meta:
         verbose_name = 'Достижение'
@@ -586,6 +809,27 @@ class Achievement(models.Model):
 
     def __str__(self):
         return self.title
+
+    def clean(self):
+        errors = {}
+
+        if self.organization_sport_id:
+            if self.organization_id is None:
+                errors['organization'] = (
+                    'Шаблон спортивного направления должен иметь организацию.'
+                )
+            elif self.organization_sport.organization_id != self.organization_id:
+                errors['organization_sport'] = (
+                    'Спортивное направление должно принадлежать организации.'
+                )
+
+            if self.sport_id and self.organization_sport.sport_id != self.sport_id:
+                errors['sport'] = (
+                    'Вид спорта должен совпадать со спортивным направлением.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
 
 
 class StudentAchievement(models.Model):
@@ -615,8 +859,18 @@ class StudentAchievement(models.Model):
         verbose_name='Кем выдано'
     )
     awarded_at = models.DateTimeField(
-        auto_now_add=True,
+        default=timezone.now,
         verbose_name='Дата выдачи'
+    )
+    importance = models.CharField(
+        max_length=20,
+        choices=PointRule.IMPORTANCE_CHOICES,
+        default=PointRule.IMPORTANCE_MEDIUM,
+        verbose_name='Важность',
+    )
+    coach_comment = models.TextField(
+        blank=True,
+        verbose_name='Комментарий тренера',
     )
 
     class Meta:

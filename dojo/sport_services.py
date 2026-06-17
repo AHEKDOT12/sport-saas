@@ -137,7 +137,11 @@ def set_initial_sport_values(form, group, student):
     sport_data = student.sport_data or {}
 
     if sport_code == Sport.CODE_JUDO:
-        form.fields['belt'].initial = student.belt
+        form.fields['belt'].initial = (
+            student.sport_level
+            or sport_data.get('sport_level')
+            or student.belt
+        )
     elif sport_code == Sport.CODE_SWIMMING:
         form.fields['swimming_style'].initial = sport_data.get('style', '')
         form.fields['swimming_distance'].initial = sport_data.get('distance')
@@ -160,7 +164,7 @@ def build_student_sport_data(group, cleaned_data):
     sport_code = get_group_sport_code(group)
 
     if sport_code == Sport.CODE_JUDO:
-        return {'belt': cleaned_data['belt']}
+        return {'sport_level': cleaned_data['belt']}
 
     if sport_code == Sport.CODE_SWIMMING:
         return {
@@ -194,10 +198,18 @@ def get_student_belt(group, cleaned_data):
     return Student.BELT_WHITE
 
 
+def get_student_sport_level(group, cleaned_data):
+    if get_group_sport_code(group) == Sport.CODE_JUDO:
+        return cleaned_data['belt']
+
+    return ''
+
+
 def update_student_sport_data(student, cleaned_data):
     student.belt = get_student_belt(student.group, cleaned_data)
+    student.sport_level = get_student_sport_level(student.group, cleaned_data)
     student.sport_data = build_student_sport_data(student.group, cleaned_data)
-    student.save(update_fields=['belt', 'sport_data'])
+    student.save(update_fields=['belt', 'sport_level', 'sport_data'])
 
     return student
 
@@ -218,7 +230,7 @@ def get_student_sport_summary(student):
 
     if sport_code == Sport.CODE_JUDO:
         return [
-            ('Пояс', student.get_belt_display()),
+            ('Спортивный уровень', get_judo_level_display(student.sport_level)),
         ]
 
     if sport_code == Sport.CODE_SWIMMING:
@@ -244,6 +256,12 @@ def get_student_sport_summary(student):
         ]
 
     return []
+
+
+def get_judo_level_display(level):
+    choices = dict(Student.BELT_CHOICES)
+
+    return choices.get(level, level)
 
 
 def format_value(value, suffix):

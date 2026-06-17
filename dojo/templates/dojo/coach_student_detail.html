@@ -248,6 +248,16 @@
               </p>
             {% endif %}
 
+            <p class="achievement-description">
+              {{ student_achievement.get_importance_display }}
+            </p>
+
+            {% if student_achievement.coach_comment %}
+              <p class="achievement-description">
+                {{ student_achievement.coach_comment }}
+              </p>
+            {% endif %}
+
             <a
               class="small-danger-link"
               href="{% url 'dojo:student_achievement_delete' organization.slug student_achievement.id %}"

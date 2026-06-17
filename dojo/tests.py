@@ -19,12 +19,19 @@ from .models import (
     AthleteGroupMembership,
     Group,
     PointEvent,
+    PointRule,
     Profile,
     Student,
     StudentAchievement,
     TrainingSession,
 )
-from .services import get_group_attendance_summary, save_session_attendance
+from .services import (
+    get_group_attendance_summary,
+    get_group_rating,
+    get_rank_info,
+    recalculate_student_points,
+    save_session_attendance,
+)
 
 
 class DojoTenantAccessTests(TestCase):
@@ -193,7 +200,8 @@ class DojoTenantAccessTests(TestCase):
             last_name=last_name,
             age=12,
             belt=Student.BELT_WHITE,
-            sport_data={'belt': Student.BELT_WHITE},
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
         )
 
         AthleteGroupMembership.objects.create(
@@ -435,7 +443,8 @@ class DojoMultiSportCreationTests(TestCase):
 
         self.assertEqual(group.organization_sport.sport.code, 'judo')
         self.assertEqual(student.belt, Student.BELT_YELLOW)
-        self.assertEqual(student.sport_data, {'belt': Student.BELT_YELLOW})
+        self.assertEqual(student.sport_level, Student.BELT_YELLOW)
+        self.assertEqual(student.sport_data, {'sport_level': Student.BELT_YELLOW})
 
     def test_create_swimming_group_and_student_data(self):
         group = self.create_group_via_view('swimming')
@@ -495,6 +504,7 @@ class DojoMultiSportCreationTests(TestCase):
         )
 
         self.assertEqual(group.organization_sport.sport.code, 'football')
+        self.assertEqual(student.sport_level, '')
         self.assertEqual(
             student.sport_data,
             {
@@ -606,7 +616,8 @@ class DojoTrainingSessionAttendanceTests(TestCase):
             last_name='A',
             age=13,
             belt=Student.BELT_WHITE,
-            sport_data={'belt': Student.BELT_WHITE},
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
         )
         AthleteGroupMembership.objects.create(
             athlete=self.second_student_a,
@@ -694,7 +705,8 @@ class DojoTrainingSessionAttendanceTests(TestCase):
             last_name=last_name,
             age=12,
             belt=Student.BELT_WHITE,
-            sport_data={'belt': Student.BELT_WHITE},
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
         )
         AthleteGroupMembership.objects.create(
             athlete=student,
@@ -833,7 +845,8 @@ class DojoTrainingSessionAttendanceTests(TestCase):
             last_name='A',
             age=14,
             belt=Student.BELT_WHITE,
-            sport_data={'belt': Student.BELT_WHITE},
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
         )
         fourth_student = Student.objects.create(
             group=self.group_a,
@@ -842,7 +855,8 @@ class DojoTrainingSessionAttendanceTests(TestCase):
             last_name='A',
             age=15,
             belt=Student.BELT_WHITE,
-            sport_data={'belt': Student.BELT_WHITE},
+            sport_level=Student.BELT_WHITE,
+            sport_data={'sport_level': Student.BELT_WHITE},
         )
         for student in (third_student, fourth_student):
             AthleteGroupMembership.objects.create(
@@ -885,3 +899,186 @@ class DojoTrainingSessionAttendanceTests(TestCase):
         self.assertEqual(summary['unexplained_absences'], 1)
         self.assertEqual(summary['considered_count'], 2)
         self.assertEqual(summary['attendance_percent'], 50)
+
+
+class DojoGameMechanicsTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user(
+            username='game-coach',
+            password='password123',
+        )
+        self.organization = Organization.objects.create(
+            name='Game Club',
+            slug='game-club',
+            owner=self.coach,
+        )
+        Profile.objects.create(
+            user=self.coach,
+            role=Profile.ROLE_COACH,
+            organization=self.organization,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.coach,
+            role=OrganizationMember.ROLE_OWNER,
+        )
+        self.judo, created = Sport.objects.get_or_create(
+            code='judo',
+            defaults={'name': 'Дзюдо'},
+        )
+        self.organization_sport = OrganizationSport.objects.create(
+            organization=self.organization,
+            sport=self.judo,
+            name='Дзюдо',
+        )
+        self.branch = Branch.objects.create(
+            organization=self.organization,
+            name='Main',
+        )
+        self.group = Group.objects.create(
+            name='Game Group',
+            organization=self.organization,
+            branch=self.branch,
+            organization_sport=self.organization_sport,
+            coach=self.coach,
+        )
+        self.student = self.create_student(
+            'game-athlete',
+            'Game',
+            'Athlete',
+            Student.BELT_BLACK,
+        )
+        self.second_student = self.create_student(
+            'game-athlete-second',
+            'Second',
+            'Athlete',
+            Student.BELT_WHITE,
+        )
+        self.client.force_login(self.coach)
+
+    def create_student(self, username, first_name, last_name, sport_level):
+        user = User.objects.create_user(
+            username=username,
+            password='password123',
+        )
+        Profile.objects.create(
+            user=user,
+            role=Profile.ROLE_STUDENT,
+            organization=self.organization,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=user,
+            role=OrganizationMember.ROLE_ATHLETE,
+        )
+        student = Student.objects.create(
+            user=user,
+            group=self.group,
+            organization=self.organization,
+            first_name=first_name,
+            last_name=last_name,
+            age=12,
+            belt=sport_level,
+            sport_level=sport_level,
+            sport_data={'sport_level': sport_level},
+        )
+        AthleteGroupMembership.objects.create(
+            athlete=student,
+            group=self.group,
+            is_active=True,
+        )
+
+        return student
+
+    def org_url(self, name, *args):
+        return reverse(
+            f'dojo:{name}',
+            args=(self.organization.slug, *args),
+        )
+
+    def test_point_rule_overrides_points_and_updates_rating(self):
+        rule = PointRule.objects.create(
+            organization=self.organization,
+            organization_sport=self.organization_sport,
+            sport=self.judo,
+            name='Clean throw',
+            points=75,
+            category=PointRule.CATEGORY_TECHNIQUE,
+            importance=PointRule.IMPORTANCE_MAJOR,
+            is_active=True,
+        )
+
+        response = self.client.post(
+            self.org_url('point_event_create', self.student.id),
+            {
+                'point_rule': rule.id,
+                'training_session': '',
+                'points': 5,
+                'category': PointRule.CATEGORY_OTHER,
+                'importance': PointRule.IMPORTANCE_SMALL,
+                'comment': 'Rule should win',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        event = PointEvent.objects.get(athlete=self.student)
+        self.assertEqual(event.points, 75)
+        self.assertEqual(event.category, PointRule.CATEGORY_TECHNIQUE)
+        self.assertEqual(event.importance, PointRule.IMPORTANCE_MAJOR)
+        self.assertEqual(event.created_by, self.coach)
+        self.assertEqual(event.group, self.group)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.total_points, 75)
+
+        self.second_student.total_points = 20
+        self.second_student.save(update_fields=['total_points'])
+        rating = list(get_group_rating(self.group))
+
+        self.assertEqual(rating[0], self.student)
+
+    def test_platform_rank_is_separate_from_real_sport_level(self):
+        PointEvent.objects.create(
+            organization=self.organization,
+            student=self.student,
+            athlete=self.student,
+            group=self.group,
+            coach=self.coach,
+            created_by=self.coach,
+            points=250,
+            category=PointRule.CATEGORY_EXAM,
+            importance=PointRule.IMPORTANCE_MAJOR,
+            comment='Platform points',
+        )
+
+        recalculate_student_points(self.student)
+        self.student.refresh_from_db()
+        rank_info = get_rank_info(self.student.total_points)
+
+        self.assertEqual(self.student.sport_level, Student.BELT_BLACK)
+        self.assertEqual(rank_info['name'], 'Серебро')
+
+    def test_global_sport_achievement_is_awarded_with_coach_comment(self):
+        achievement = Achievement.objects.create(
+            organization=None,
+            sport=self.judo,
+            title='Judo milestone',
+            description='Global judo template',
+            importance=PointRule.IMPORTANCE_MAJOR,
+        )
+
+        response = self.client.post(
+            self.org_url('student_achievement_create', self.student.id),
+            {
+                'achievement': achievement.id,
+                'coach_comment': 'Strong progress',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        awarded = StudentAchievement.objects.get(
+            student=self.student,
+            achievement=achievement,
+        )
+        self.assertEqual(awarded.organization, self.organization)
+        self.assertEqual(awarded.importance, PointRule.IMPORTANCE_MAJOR)
+        self.assertEqual(awarded.coach_comment, 'Strong progress')

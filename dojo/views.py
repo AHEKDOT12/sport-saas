@@ -490,7 +490,11 @@ def point_event_create(request, student_id, organization_slug=None):
     )
 
     if request.method == 'POST':
-        form = PointEventForm(request.POST)
+        form = PointEventForm(
+            request.POST,
+            student=student,
+            organization=organization,
+        )
 
         if form.is_valid():
             create_point_event(student, request.user, form.cleaned_data)
@@ -501,7 +505,7 @@ def point_event_create(request, student_id, organization_slug=None):
                 student_id=student.id,
             )
     else:
-        form = PointEventForm()
+        form = PointEventForm(student=student, organization=organization)
 
     return render(
         request,
@@ -537,7 +541,12 @@ def point_event_edit(request, event_id, organization_slug=None):
     student = point_event.student
 
     if request.method == 'POST':
-        form = PointEventForm(request.POST, instance=point_event)
+        form = PointEventForm(
+            request.POST,
+            instance=point_event,
+            student=student,
+            organization=organization,
+        )
 
         if form.is_valid():
             update_point_event(point_event, form)
@@ -548,7 +557,11 @@ def point_event_edit(request, event_id, organization_slug=None):
                 student_id=student.id,
             )
     else:
-        form = PointEventForm(instance=point_event)
+        form = PointEventForm(
+            instance=point_event,
+            student=student,
+            organization=organization,
+        )
 
     return render(
         request,
@@ -632,6 +645,7 @@ def student_achievement_create(request, student_id, organization_slug=None):
                 student,
                 form.cleaned_data['achievement'],
                 request.user,
+                form.cleaned_data.get('coach_comment', ''),
             )
 
             return redirect(

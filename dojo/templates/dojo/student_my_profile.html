@@ -161,6 +161,16 @@
                 Описание достижения пока не добавлено.
               </p>
             {% endif %}
+
+            <p class="achievement-description">
+              {{ student_achievement.get_importance_display }}
+            </p>
+
+            {% if student_achievement.coach_comment %}
+              <p class="achievement-description">
+                {{ student_achievement.coach_comment }}
+              </p>
+            {% endif %}
           </div>
         </div>
       {% empty %}
