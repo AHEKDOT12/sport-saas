@@ -31,7 +31,18 @@ from organizations.models import (
 from .models import ActivityAlert
 from .dataset import DATASET_FIELDS, export_activity_dataset
 from .demo_data import DEMO_PREFIX
-from .services import analyze_athlete, calculate_athlete_metrics
+from .services import Period, analyze_athlete, calculate_athlete_metrics
+from ml.model_registry import load_model
+from ml.predictor import ActivityRiskPredictor
+from ml.train import train_activity_model
+
+
+class StaticAnomalyModel:
+    def __init__(self, prediction):
+        self.prediction = prediction
+
+    def predict(self, matrix):
+        return [self.prediction for item in matrix]
 
 
 class ActivityDetectionTestCase(TestCase):
@@ -402,3 +413,125 @@ class DemoDataGenerationTests(TestCase):
                 coach_comment__contains=DEMO_PREFIX,
             ).exists()
         )
+
+
+class ActivityMlPredictorTests(ActivityDetectionTestCase):
+    def get_current_period(self):
+        return Period(
+            start=self.now - timedelta(days=30),
+            end=self.now,
+        )
+
+    def get_model_bundle(self, prediction=-1):
+        return {
+            'model': StaticAnomalyModel(prediction),
+            'metadata': {
+                'version': 'test-ml-v1',
+                'type': 'test_anomaly_model',
+            },
+        }
+
+    def test_predictor_combines_rules_and_ml_without_confidence_percent(self):
+        athlete = self.create_athlete('ml-decline')
+
+        for days_ago in (35, 40, 45):
+            self.create_session_with_attendance(
+                athlete,
+                days_ago,
+                Attendance.STATUS_PRESENT,
+            )
+
+        for days_ago in (5, 10, 15):
+            self.create_session_with_attendance(
+                athlete,
+                days_ago,
+                Attendance.STATUS_ABSENT,
+            )
+
+        self.create_points(athlete, 40, 100)
+        self.create_points(athlete, 10, 10)
+        self.create_achievement(athlete, 45)
+
+        predictor = ActivityRiskPredictor(
+            model_bundle=self.get_model_bundle(prediction=-1),
+        )
+        result = predictor.predict_for_athlete(
+            athlete,
+            self.get_current_period(),
+        )
+
+        self.assertEqual(result['strategy'], 'combined')
+        self.assertTrue(result['rule_triggered'])
+        self.assertTrue(result['ml_triggered'])
+        self.assertEqual(result['risk_level'], ActivityAlert.RISK_HIGH)
+        self.assertNotIn('confidence', result)
+        self.assertIn('No confidence percentage', result['explanation'])
+
+    def test_combined_risk_suppresses_ml_only_signal_for_excused_absences(self):
+        athlete = self.create_athlete('ml-excused')
+
+        for days_ago in (35, 40, 45):
+            self.create_session_with_attendance(
+                athlete,
+                days_ago,
+                Attendance.STATUS_PRESENT,
+            )
+
+        self.create_session_with_attendance(
+            athlete,
+            5,
+            Attendance.STATUS_EXCUSED,
+        )
+        self.create_session_with_attendance(
+            athlete,
+            10,
+            Attendance.STATUS_EXEMPT,
+        )
+        self.create_session_with_attendance(
+            athlete,
+            15,
+            Attendance.STATUS_PRESENT,
+        )
+        self.create_points(athlete, 40, 20)
+        self.create_points(athlete, 10, 20)
+        self.create_achievement(athlete, 10)
+
+        predictor = ActivityRiskPredictor(
+            model_bundle=self.get_model_bundle(prediction=-1),
+        )
+        result = predictor.predict_for_athlete(
+            athlete,
+            self.get_current_period(),
+        )
+
+        self.assertEqual(result['strategy'], 'ml_suppressed')
+        self.assertEqual(result['risk_level'], 'stable')
+        self.assertFalse(result['rule_triggered'])
+        self.assertTrue(result['ml_triggered'])
+
+    def test_training_saves_model_metadata(self):
+        athlete = self.create_athlete('ml-train')
+
+        for days_ago in (5, 10, 15, 35, 40, 45):
+            self.create_session_with_attendance(
+                athlete,
+                days_ago,
+                Attendance.STATUS_PRESENT,
+            )
+        self.create_points(athlete, 10, 30)
+        self.create_points(athlete, 40, 30)
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_activity_model(
+                organization_slug=self.organization.slug,
+                version='test-model',
+                model_dir=directory,
+            )
+            loaded = load_model(version='test-model', model_dir=directory)
+
+        self.assertEqual(result['metadata']['version'], 'test-model')
+        self.assertEqual(result['metadata']['dataset_size'], 1)
+        self.assertIn('type', result['metadata'])
+        self.assertIn('features', result['metadata'])
+        self.assertIn('metrics', result['metadata'])
+        self.assertIsNotNone(loaded)

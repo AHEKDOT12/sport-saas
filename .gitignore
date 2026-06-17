@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 db.sqlite3
 staticfiles/
+activity_models/
 .env
 .DS_Store
 .idea/
