@@ -4,6 +4,7 @@ from django.db import models
 from django.utils import timezone
 
 from organizations.models import Branch, Organization, OrganizationSport, Sport
+from organizations.security import validate_image_upload
 
 
 class Profile(models.Model):
@@ -231,6 +232,7 @@ class Student(models.Model):
     photo = models.FileField(
         upload_to='athlete_photos/',
         blank=True,
+        validators=[validate_image_upload],
         verbose_name='Фото',
     )
     status = models.CharField(

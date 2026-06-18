@@ -1,10 +1,12 @@
+from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from organizations.models import (
+    AuditLog,
     Branch,
     Organization,
     OrganizationMember,
@@ -13,6 +15,14 @@ from organizations.models import (
 )
 
 from .forms import StudentAchievementForm
+from .admin import (
+    AthleteGroupMembershipAdmin,
+    GroupAdmin,
+    StudentAdmin,
+    archive_selected_athlete_group_memberships,
+    archive_selected_groups,
+    archive_selected_students,
+)
 from .models import (
     Achievement,
     Attendance,
@@ -345,6 +355,149 @@ class DojoTenantAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
+    def test_student_delete_archives_student_and_user(self):
+        self.login_coach_a()
+
+        response = self.client.post(
+            self.org_a_url('student_delete', self.student_a.id)
+        )
+
+        self.student_a.refresh_from_db()
+        self.student_user_a.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.student_a.status, Student.STATUS_ARCHIVED)
+        self.assertFalse(self.student_user_a.is_active)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_ATHLETE_ARCHIVED,
+                target_id=str(self.student_a.id),
+            ).exists()
+        )
+
+    def test_group_delete_archives_group(self):
+        self.login_coach_a()
+
+        response = self.client.post(
+            self.org_a_url('group_delete', self.group_a.id)
+        )
+
+        self.group_a.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(self.group_a.is_active)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_GROUP_ARCHIVED,
+                target_id=str(self.group_a.id),
+            ).exists()
+        )
+
+    def test_admin_archive_actions_disable_physical_delete(self):
+        request = RequestFactory().post('/admin/')
+        request.user = self.coach_a
+        admin_site = AdminSite()
+
+        self.assertFalse(
+            GroupAdmin(Group, admin_site).has_delete_permission(request)
+        )
+        self.assertFalse(
+            StudentAdmin(Student, admin_site).has_delete_permission(request)
+        )
+        self.assertFalse(
+            AthleteGroupMembershipAdmin(
+                AthleteGroupMembership,
+                admin_site,
+            ).has_delete_permission(request)
+        )
+
+    def test_admin_archive_actions_mark_dojo_records_inactive(self):
+        request = RequestFactory().post('/admin/')
+        request.user = self.coach_a
+        membership = self.student_a.group_memberships.get(group=self.group_a)
+
+        archive_selected_athlete_group_memberships(
+            None,
+            request,
+            AthleteGroupMembership.objects.filter(pk=membership.pk),
+        )
+        archive_selected_groups(
+            None,
+            request,
+            Group.objects.filter(pk=self.group_a.pk),
+        )
+        archive_selected_students(
+            None,
+            request,
+            Student.objects.filter(pk=self.student_a.pk),
+        )
+
+        membership.refresh_from_db()
+        self.group_a.refresh_from_db()
+        self.student_a.refresh_from_db()
+        self.student_user_a.refresh_from_db()
+        self.assertFalse(membership.is_active)
+        self.assertFalse(self.group_a.is_active)
+        self.assertEqual(self.student_a.status, Student.STATUS_ARCHIVED)
+        self.assertFalse(self.student_user_a.is_active)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_MEMBERSHIP_ARCHIVED,
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_GROUP_ARCHIVED,
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_ATHLETE_ARCHIVED,
+            ).exists()
+        )
+
+    def test_csrf_required_for_mutating_coach_view(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.coach_a)
+
+        response = csrf_client.post(
+            self.org_a_url('group_delete', self.group_a.id)
+        )
+
+        self.group_a.refresh_from_db()
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(self.group_a.is_active)
+
+    def test_athlete_cannot_use_coach_mutation_view(self):
+        self.client.force_login(self.student_user_a)
+
+        response = self.client.post(
+            self.org_a_url('group_delete', self.group_a.id)
+        )
+
+        self.group_a.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.group_a.is_active)
+
+    def test_point_event_delete_creates_audit_log(self):
+        self.login_coach_a()
+
+        response = self.client.post(
+            self.org_a_url('point_event_delete', self.point_event_a.id)
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_POINTS_CANCELLED,
+                target_id=str(self.point_event_a.id),
+            ).exists()
+        )
+
 
 class DojoMultiSportCreationTests(TestCase):
     def setUp(self):
@@ -407,6 +560,7 @@ class DojoMultiSportCreationTests(TestCase):
                 'name': f'{sport_code.title()} group',
                 'branch': self.branch.id,
                 'organization_sport': self.organization_sports[sport_code].id,
+                'is_active': 'on',
             },
         )
 
@@ -815,6 +969,12 @@ class DojoTrainingSessionAttendanceTests(TestCase):
                 marked_by=self.coach_a,
             ).exists()
         )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization_a,
+                event=AuditLog.EVENT_ATTENDANCE_CHANGED,
+            ).exists()
+        )
 
     def test_service_rejects_attendance_for_athlete_outside_session_group(self):
         with self.assertRaises(PermissionDenied):
@@ -1027,6 +1187,13 @@ class DojoGameMechanicsTests(TestCase):
         self.assertEqual(event.importance, PointRule.IMPORTANCE_MAJOR)
         self.assertEqual(event.created_by, self.coach)
         self.assertEqual(event.group, self.group)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                event=AuditLog.EVENT_POINTS_AWARDED,
+                target_id=str(event.id),
+            ).exists()
+        )
         self.student.refresh_from_db()
         self.assertEqual(self.student.total_points, 75)
 
@@ -1082,3 +1249,10 @@ class DojoGameMechanicsTests(TestCase):
         self.assertEqual(awarded.organization, self.organization)
         self.assertEqual(awarded.importance, PointRule.IMPORTANCE_MAJOR)
         self.assertEqual(awarded.coach_comment, 'Strong progress')
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                event=AuditLog.EVENT_ACHIEVEMENT_AWARDED,
+                target_id=str(awarded.id),
+            ).exists()
+        )

@@ -7,6 +7,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from organizations.models import Organization, OrganizationMember
+from organizations.audit import log_audit_event
+from organizations.models import AuditLog
 from organizations.services import ensure_limit_available
 
 from .models import (
@@ -157,6 +159,7 @@ def get_coach_group_or_404(user, organization, group_id, queryset=None):
             Q(coach=user) | Q(additional_trainers=user),
             id=group_id,
             organization=organization,
+            is_active=True,
             organization_sport__organization=organization,
         ).distinct(),
     )
@@ -171,7 +174,7 @@ def get_coach_student_or_404(user, organization, student_id, queryset=None):
             id=student_id,
             organization=organization,
             group__organization=organization,
-        ).distinct(),
+        ).exclude(status=Student.STATUS_ARCHIVED).distinct(),
     )
 
 
@@ -353,8 +356,20 @@ def save_session_attendance(session, coach, attendance_updates):
             )
 
             if created:
+                log_audit_event(
+                    AuditLog.EVENT_ATTENDANCE_CHANGED,
+                    organization=session.organization,
+                    actor=coach,
+                    target=attendance,
+                    metadata={
+                        'athlete_id': athlete.id,
+                        'status': attendance.status,
+                        'created': True,
+                    },
+                )
                 continue
 
+            previous_status = attendance.status
             attendance.status = update['status']
             attendance.comment = update.get('comment', '')
             attendance.marked_by = coach
@@ -367,6 +382,19 @@ def save_session_attendance(session, coach, attendance_updates):
                     'marked_at',
                 ]
             )
+            if previous_status != attendance.status:
+                log_audit_event(
+                    AuditLog.EVENT_ATTENDANCE_CHANGED,
+                    organization=session.organization,
+                    actor=coach,
+                    target=attendance,
+                    metadata={
+                        'athlete_id': athlete.id,
+                        'previous_status': previous_status,
+                        'status': attendance.status,
+                        'created': False,
+                    },
+                )
 
     return session
 
@@ -572,6 +600,18 @@ def create_point_event(student, coach, cleaned_data):
     apply_point_rule_to_event(point_event)
     point_event.save()
     recalculate_student_points(student)
+    log_audit_event(
+        AuditLog.EVENT_POINTS_AWARDED,
+        organization=student.organization,
+        actor=coach,
+        target=point_event,
+        metadata={
+            'athlete_id': student.id,
+            'points': point_event.points,
+            'category': point_event.category,
+            'importance': point_event.importance,
+        },
+    )
 
     return point_event
 
@@ -600,6 +640,17 @@ def update_point_event(point_event, form):
 
 def delete_point_event(point_event):
     student = point_event.athlete or point_event.student
+    log_audit_event(
+        AuditLog.EVENT_POINTS_CANCELLED,
+        organization=point_event.organization,
+        actor=point_event.created_by or point_event.coach,
+        target=point_event,
+        metadata={
+            'athlete_id': student.id,
+            'points': point_event.points,
+            'comment': point_event.comment,
+        },
+    )
     point_event.delete()
     recalculate_student_points(student)
 
@@ -623,7 +674,7 @@ def award_student_achievement(
     if achievement.sport_id not in (None, organization_sport.sport_id):
         raise PermissionDenied
 
-    return StudentAchievement.objects.create(
+    student_achievement = StudentAchievement.objects.create(
         student=student,
         achievement=achievement,
         organization=student.organization,
@@ -631,6 +682,19 @@ def award_student_achievement(
         importance=achievement.importance,
         coach_comment=coach_comment,
     )
+    log_audit_event(
+        AuditLog.EVENT_ACHIEVEMENT_AWARDED,
+        organization=student.organization,
+        actor=awarded_by,
+        target=student_achievement,
+        metadata={
+            'athlete_id': student.id,
+            'achievement_id': achievement.id,
+            'importance': student_achievement.importance,
+        },
+    )
+
+    return student_achievement
 
 
 def get_rank_info(total_points):

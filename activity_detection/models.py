@@ -160,6 +160,9 @@ class ActivityAlert(models.Model):
         return f'{self.athlete}: {self.get_risk_level_display()}'
 
     def resolve(self, user, reason='', feedback=''):
+        from organizations.audit import log_audit_event
+        from organizations.models import AuditLog
+
         self.status = self.STATUS_RESOLVED
         self.resolved_at = timezone.now()
         self.resolved_by = user
@@ -173,6 +176,17 @@ class ActivityAlert(models.Model):
                 'resolution_reason',
                 'coach_feedback',
             ]
+        )
+        log_audit_event(
+            AuditLog.EVENT_ALERT_CLOSED,
+            organization=self.organization,
+            actor=user,
+            target=self,
+            metadata={
+                'reason': reason,
+                'feedback': feedback,
+                'risk_level': self.risk_level,
+            },
         )
 
         return self

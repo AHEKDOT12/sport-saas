@@ -21,6 +21,7 @@ from dojo.models import (
     TrainingSession,
 )
 from organizations.models import (
+    AuditLog,
     Branch,
     Organization,
     OrganizationMember,
@@ -284,6 +285,33 @@ class ActivityDetectionRuleTests(ActivityDetectionTestCase):
 
         self.assertEqual(metrics['consecutive_absences'], 0)
         self.assertEqual(metrics['excused_or_exempt_current_30d'], 2)
+
+    def test_resolving_alert_creates_audit_log(self):
+        athlete = self.create_athlete('resolve-alert')
+        alert = ActivityAlert.objects.create(
+            organization=self.organization,
+            athlete=athlete,
+            group=self.group,
+            sport=self.sport,
+            risk_level=ActivityAlert.RISK_HIGH,
+            title='Risk',
+            explanation='Risk explanation',
+        )
+
+        alert.resolve(
+            self.coach,
+            reason='confirmed decline',
+            feedback='confirmed',
+        )
+
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                actor=self.coach,
+                event=AuditLog.EVENT_ALERT_CLOSED,
+                target_id=str(alert.id),
+            ).exists()
+        )
 
 
 class ActivityDatasetExportTests(ActivityDetectionTestCase):

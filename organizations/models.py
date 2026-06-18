@@ -3,6 +3,8 @@ from django.db import models
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 
+from .security import validate_image_upload
+
 
 def generate_invitation_token():
     return get_random_string(48)
@@ -51,6 +53,7 @@ class Organization(models.Model):
     logo = models.FileField(
         upload_to='organization_logos/',
         blank=True,
+        validators=[validate_image_upload],
         verbose_name='Logo',
     )
     branding_settings = models.JSONField(
@@ -152,6 +155,81 @@ class OrganizationMember(models.Model):
             roles = [roles]
 
         return self.role in roles
+
+
+class AuditLog(models.Model):
+    EVENT_ORGANIZATION_CREATED = 'organization_created'
+    EVENT_ROLE_CHANGED = 'role_changed'
+    EVENT_INVITATION_SENT = 'invitation_sent'
+    EVENT_ATHLETE_ARCHIVED = 'athlete_archived'
+    EVENT_ATTENDANCE_CHANGED = 'attendance_changed'
+    EVENT_POINTS_AWARDED = 'points_awarded'
+    EVENT_POINTS_CANCELLED = 'points_cancelled'
+    EVENT_ACHIEVEMENT_AWARDED = 'achievement_awarded'
+    EVENT_ALERT_CLOSED = 'alert_closed'
+    EVENT_SUBSCRIPTION_CHANGED = 'subscription_changed'
+    EVENT_ORGANIZATION_ARCHIVED = 'organization_archived'
+    EVENT_BRANCH_ARCHIVED = 'branch_archived'
+    EVENT_GROUP_ARCHIVED = 'group_archived'
+    EVENT_MEMBERSHIP_ARCHIVED = 'membership_archived'
+    EVENT_USER_ARCHIVED = 'user_archived'
+
+    EVENT_CHOICES = [
+        (EVENT_ORGANIZATION_CREATED, 'Organization created'),
+        (EVENT_ROLE_CHANGED, 'Role changed'),
+        (EVENT_INVITATION_SENT, 'Invitation sent'),
+        (EVENT_ATHLETE_ARCHIVED, 'Athlete archived'),
+        (EVENT_ATTENDANCE_CHANGED, 'Attendance changed'),
+        (EVENT_POINTS_AWARDED, 'Points awarded'),
+        (EVENT_POINTS_CANCELLED, 'Points cancelled'),
+        (EVENT_ACHIEVEMENT_AWARDED, 'Achievement awarded'),
+        (EVENT_ALERT_CLOSED, 'Alert closed'),
+        (EVENT_SUBSCRIPTION_CHANGED, 'Subscription changed'),
+        (EVENT_ORGANIZATION_ARCHIVED, 'Organization archived'),
+        (EVENT_BRANCH_ARCHIVED, 'Branch archived'),
+        (EVENT_GROUP_ARCHIVED, 'Group archived'),
+        (EVENT_MEMBERSHIP_ARCHIVED, 'Membership archived'),
+        (EVENT_USER_ARCHIVED, 'User archived'),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+        verbose_name='Organization',
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+        verbose_name='Actor',
+    )
+    event = models.CharField(
+        max_length=50,
+        choices=EVENT_CHOICES,
+        verbose_name='Event',
+    )
+    target_type = models.CharField(max_length=100, blank=True)
+    target_id = models.CharField(max_length=100, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['organization', 'event']),
+            models.Index(fields=['actor', 'created_at']),
+            models.Index(fields=['target_type', 'target_id']),
+        ]
+        verbose_name = 'Audit log'
+        verbose_name_plural = 'Audit logs'
+
+    def __str__(self):
+        return f'{self.event} @ {self.created_at:%Y-%m-%d %H:%M:%S}'
 
 
 class SubscriptionPlan(models.Model):

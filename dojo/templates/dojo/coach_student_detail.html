@@ -189,26 +189,28 @@
       </article>
     </div>
 
-    {% if student.emergency_contact %}
-      <div class="achievement-item">
-        <div>
-          <h3 class="achievement-title">Экстренный контакт</h3>
-          <p class="achievement-description">
-            {{ student.emergency_contact }}
-          </p>
+    {% if can_view_sensitive_athlete_data %}
+      {% if student.emergency_contact %}
+        <div class="achievement-item">
+          <div>
+            <h3 class="achievement-title">Экстренный контакт</h3>
+            <p class="achievement-description">
+              {{ student.emergency_contact }}
+            </p>
+          </div>
         </div>
-      </div>
-    {% endif %}
+      {% endif %}
 
-    {% if student.medical_restrictions %}
-      <div class="achievement-item">
-        <div>
-          <h3 class="achievement-title">Медицинские ограничения</h3>
-          <p class="achievement-description">
-            {{ student.medical_restrictions }}
-          </p>
+      {% if student.medical_restrictions %}
+        <div class="achievement-item">
+          <div>
+            <h3 class="achievement-title">Медицинские ограничения</h3>
+            <p class="achievement-description">
+              {{ student.medical_restrictions }}
+            </p>
+          </div>
         </div>
-      </div>
+      {% endif %}
     {% endif %}
 
     {% if student.notes %}

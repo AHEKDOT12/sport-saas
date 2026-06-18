@@ -107,6 +107,7 @@ class SubscriptionSwitchPlanView(OrganizationRoleRequiredMixin, View):
             switch_subscription_plan(
                 self.organization,
                 form.cleaned_data['plan'],
+                actor=request.user,
             )
             messages.success(request, 'Тариф переключён в демо-режиме.')
 

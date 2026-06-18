@@ -7,7 +7,9 @@ from django.utils import timezone
 
 from dojo.models import Student
 
+from .audit import log_audit_event
 from .models import (
+    AuditLog,
     Invitation,
     Organization,
     OrganizationMember,
@@ -142,8 +144,10 @@ def get_or_create_subscription(organization):
     return subscription
 
 
-def switch_subscription_plan(organization, plan):
+def switch_subscription_plan(organization, plan, actor=None):
+    previous_plan = None
     subscription = get_or_create_subscription(organization)
+    previous_plan = subscription.plan
     subscription.plan = plan
     subscription.status = OrganizationSubscription.STATUS_ACTIVE
     subscription.starts_at = timezone.now()
@@ -158,6 +162,16 @@ def switch_subscription_plan(organization, plan):
     )
     organization.subscription_status = Organization.SUBSCRIPTION_ACTIVE
     organization.save(update_fields=['subscription_status'])
+    log_audit_event(
+        AuditLog.EVENT_SUBSCRIPTION_CHANGED,
+        organization=organization,
+        actor=actor,
+        target=subscription,
+        metadata={
+            'previous_plan': previous_plan.code if previous_plan else None,
+            'new_plan': plan.code,
+        },
+    )
 
     return subscription
 
@@ -291,6 +305,17 @@ def create_invitation(
         from_email='noreply@judoskill.local',
         recipient_list=[invitation.email],
         fail_silently=False,
+    )
+    log_audit_event(
+        AuditLog.EVENT_INVITATION_SENT,
+        organization=organization,
+        actor=invited_by,
+        target=invitation,
+        metadata={
+            'email': invitation.email,
+            'role': invitation.role,
+            'expires_at': invitation.expires_at.isoformat(),
+        },
     )
 
     return invitation

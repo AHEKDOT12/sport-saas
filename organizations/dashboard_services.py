@@ -238,6 +238,7 @@ def get_coach_groups(organization, coach):
         .filter(
             Q(coach=coach) | Q(additional_trainers=coach),
             organization=organization,
+            is_active=True,
         )
         .select_related('branch', 'organization_sport', 'organization_sport__sport')
         .prefetch_related('students', 'athlete_memberships')

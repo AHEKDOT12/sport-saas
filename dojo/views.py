@@ -18,6 +18,7 @@ from organizations.dashboard_services import (
     get_coach_dashboard_context,
     get_student_dashboard_context,
 )
+from organizations.audit import archive_group, archive_student
 from .services import (
     award_student_achievement,
     create_point_event,
@@ -73,6 +74,7 @@ def coach_dashboard(request, organization_slug=None):
     groups = Group.objects.filter(
         coach=request.user,
         organization=organization,
+        is_active=True,
     ).select_related(
         'branch',
         'organization_sport',
@@ -191,7 +193,7 @@ def group_delete(request, group_id, organization_slug=None):
     )
 
     if request.method == 'POST':
-        group.delete()
+        archive_group(group, actor=request.user)
 
         return redirect(
             'dojo:coach_dashboard',
@@ -337,6 +339,7 @@ def coach_student_detail(request, student_id, organization_slug=None):
             'place': place,
             'sport_summary': sport_summary,
             'attendance_summary': get_athlete_attendance_summary(student),
+            'can_view_sensitive_athlete_data': True,
         }
     )
 
@@ -458,10 +461,7 @@ def student_delete(request, student_id, organization_slug=None):
     user = student.user
 
     if request.method == 'POST':
-        if user is not None:
-            user.delete()
-        else:
-            student.delete()
+        archive_student(student, actor=request.user, archive_user=user is not None)
 
         return redirect(
             'dojo:coach_group_detail',

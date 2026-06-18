@@ -1,5 +1,11 @@
 from django.contrib import admin
 
+from organizations.audit import (
+    archive_athlete_group_membership,
+    archive_group,
+    archive_student,
+)
+
 from .models import (
     Achievement,
     Attendance,
@@ -15,6 +21,41 @@ from .models import (
 from .services import recalculate_student_points
 
 
+def archive_selected_groups(modeladmin, request, queryset):
+    for group in queryset.select_related('organization'):
+        archive_group(group, actor=request.user)
+
+
+archive_selected_groups.short_description = 'Archive selected groups'
+
+
+def archive_selected_students(modeladmin, request, queryset):
+    for student in queryset.select_related('organization', 'user'):
+        archive_student(
+            student,
+            actor=request.user,
+            archive_user=student.user_id is not None,
+        )
+
+
+archive_selected_students.short_description = 'Archive selected athletes'
+
+
+def archive_selected_athlete_group_memberships(modeladmin, request, queryset):
+    for membership in queryset.select_related('group', 'group__organization'):
+        archive_athlete_group_membership(membership, actor=request.user)
+
+
+archive_selected_athlete_group_memberships.short_description = 'Archive selected memberships'
+
+
+class ArchiveInsteadOfDeleteAdminMixin:
+    actions = ()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'role', 'organization')
@@ -28,7 +69,8 @@ class ProfileAdmin(admin.ModelAdmin):
 
 
 @admin.register(Group)
-class GroupAdmin(admin.ModelAdmin):
+class GroupAdmin(ArchiveInsteadOfDeleteAdminMixin, admin.ModelAdmin):
+    actions = (archive_selected_groups,)
     list_display = (
         'name',
         'organization',
@@ -55,7 +97,8 @@ class GroupAdmin(admin.ModelAdmin):
 
 
 @admin.register(Student)
-class StudentAdmin(admin.ModelAdmin):
+class StudentAdmin(ArchiveInsteadOfDeleteAdminMixin, admin.ModelAdmin):
+    actions = (archive_selected_students,)
     list_display = (
         'last_name',
         'first_name',
@@ -84,7 +127,11 @@ class StudentAdmin(admin.ModelAdmin):
 
 
 @admin.register(AthleteGroupMembership)
-class AthleteGroupMembershipAdmin(admin.ModelAdmin):
+class AthleteGroupMembershipAdmin(
+    ArchiveInsteadOfDeleteAdminMixin,
+    admin.ModelAdmin,
+):
+    actions = (archive_selected_athlete_group_memberships,)
     list_display = (
         'athlete',
         'group',

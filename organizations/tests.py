@@ -1,5 +1,7 @@
 from django.contrib.auth.models import AnonymousUser, User
+from django.contrib.admin.sites import AdminSite
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
 from django.http import HttpResponse
@@ -12,7 +14,17 @@ from activity_detection.models import ActivityAlert
 from dojo.models import AthleteGroupMembership, Group, Profile, Student
 
 from .mixins import OrganizationRoleRequiredMixin
+from .admin import (
+    BranchAdmin,
+    OrganizationAdmin,
+    OrganizationMemberAdmin,
+    archive_selected_branches,
+    archive_selected_memberships,
+    archive_selected_organizations,
+    archive_selected_users,
+)
 from .models import (
+    AuditLog,
     Branch,
     Invitation,
     Organization,
@@ -22,6 +34,7 @@ from .models import (
     Sport,
     SubscriptionPlan,
 )
+from .security import validate_image_upload
 from .services import (
     accept_invitation,
     create_invitation,
@@ -125,6 +138,102 @@ class OrganizationModelTests(OrganizationTestCase):
             ])
         )
         self.assertFalse(membership.has_role(OrganizationMember.ROLE_OWNER))
+
+    def test_role_change_creates_audit_log(self):
+        membership = self.create_membership(
+            self.member_user,
+            OrganizationMember.ROLE_VIEWER,
+        )
+        membership.role = OrganizationMember.ROLE_COACH
+        membership.save(update_fields=['role'])
+
+        log = AuditLog.objects.get(
+            organization=self.organization,
+            event=AuditLog.EVENT_ROLE_CHANGED,
+            target_id=str(membership.id),
+        )
+        self.assertEqual(
+            log.metadata['previous_role'],
+            OrganizationMember.ROLE_VIEWER,
+        )
+        self.assertEqual(log.metadata['new_role'], OrganizationMember.ROLE_COACH)
+
+
+class OrganizationArchiveAdminTests(OrganizationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.factory = RequestFactory()
+        self.admin_site = AdminSite()
+        self.request = self.factory.post('/admin/')
+        self.request.user = self.owner
+
+    def test_archive_admins_disable_physical_delete(self):
+        self.assertFalse(
+            OrganizationAdmin(Organization, self.admin_site).has_delete_permission(
+                self.request,
+                self.organization,
+            )
+        )
+        self.assertFalse(
+            BranchAdmin(Branch, self.admin_site).has_delete_permission(
+                self.request,
+            )
+        )
+        self.assertFalse(
+            OrganizationMemberAdmin(
+                OrganizationMember,
+                self.admin_site,
+            ).has_delete_permission(self.request)
+        )
+
+    def test_admin_archive_actions_mark_records_inactive(self):
+        branch = Branch.objects.create(
+            organization=self.organization,
+            name='Admin Branch',
+        )
+        membership = self.create_membership(self.member_user)
+
+        archive_selected_branches(
+            None,
+            self.request,
+            Branch.objects.filter(pk=branch.pk),
+        )
+        archive_selected_memberships(
+            None,
+            self.request,
+            OrganizationMember.objects.filter(pk=membership.pk),
+        )
+        archive_selected_organizations(
+            None,
+            self.request,
+            Organization.objects.filter(pk=self.organization.pk),
+        )
+        archive_selected_users(
+            None,
+            self.request,
+            User.objects.filter(pk=self.member_user.pk),
+        )
+
+        branch.refresh_from_db()
+        membership.refresh_from_db()
+        self.organization.refresh_from_db()
+        self.member_user.refresh_from_db()
+        self.assertFalse(branch.is_active)
+        self.assertFalse(membership.is_active)
+        self.assertFalse(self.organization.is_active)
+        self.assertFalse(self.member_user.is_active)
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditLog.EVENT_BRANCH_ARCHIVED).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditLog.EVENT_MEMBERSHIP_ARCHIVED).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditLog.EVENT_ORGANIZATION_ARCHIVED).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditLog.EVENT_USER_ARCHIVED).exists()
+        )
 
 
 class OrganizationServiceTests(OrganizationTestCase):
@@ -296,6 +405,30 @@ class OrganizationMembershipViewTests(OrganizationTestCase):
         self.assertNotContains(response, 'Hidden')
 
     def test_parent_dashboard_handles_empty_linked_children(self):
+        sport = Sport.objects.create(code='parent-judo', name='Judo')
+        organization_sport = OrganizationSport.objects.create(
+            organization=self.organization,
+            sport=sport,
+            name='Judo',
+        )
+        branch = Branch.objects.create(
+            organization=self.organization,
+            name='Parent Branch',
+        )
+        group = Group.objects.create(
+            organization=self.organization,
+            branch=branch,
+            organization_sport=organization_sport,
+            coach=self.owner,
+            name='Parent Group',
+        )
+        Student.objects.create(
+            organization=self.organization,
+            group=group,
+            first_name='Unlinked',
+            last_name='Child',
+            age=10,
+        )
         OrganizationMember.objects.create(
             organization=self.organization,
             user=self.member_user,
@@ -312,6 +445,46 @@ class OrganizationMembershipViewTests(OrganizationTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Связанные дети пока не добавлены')
+        self.assertNotContains(response, 'Unlinked Child')
+
+    def test_viewer_cannot_switch_subscription_plan(self):
+        self.create_membership(
+            self.member_user,
+            OrganizationMember.ROLE_VIEWER,
+        )
+        plan = SubscriptionPlan.objects.create(
+            code='viewer-test',
+            name='Viewer Test',
+        )
+        self.client.force_login(self.member_user)
+
+        response = self.client.post(
+            reverse(
+                'organizations:subscription_switch',
+                kwargs={'organization_slug': self.organization.slug},
+            ),
+            {'plan': plan.id},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_image_upload_rejects_wrong_type_and_size(self):
+        wrong_type = SimpleUploadedFile(
+            'avatar.txt',
+            b'not image',
+            content_type='text/plain',
+        )
+        too_large = SimpleUploadedFile(
+            'avatar.png',
+            b'0' * (2 * 1024 * 1024 + 1),
+            content_type='image/png',
+        )
+
+        with self.assertRaises(ValidationError):
+            validate_image_upload(wrong_type)
+
+        with self.assertRaises(ValidationError):
+            validate_image_upload(too_large)
 
 
 class OwnerOnlyView(OrganizationRoleRequiredMixin, View):
@@ -458,6 +631,19 @@ class OrganizationSaaSTests(OrganizationTestCase):
         self.assertEqual(Invitation.objects.filter(token=invitation.token).count(), 1)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(invitation.token, mail.outbox[0].body)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                event=AuditLog.EVENT_INVITATION_SENT,
+                target_id=str(invitation.id),
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                event=AuditLog.EVENT_SUBSCRIPTION_CHANGED,
+            ).exists()
+        )
 
     def test_free_plan_rejects_coach_invitation_over_limit(self):
         with self.assertRaises(ValidationError):
