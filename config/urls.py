@@ -10,6 +10,7 @@ urlpatterns = [
         InvitationAcceptView.as_view(),
         name='organization_invitation_accept',
     ),
+    path('api/v1/', include('api.urls')),
     path('org/<slug:organization_slug>/', include('organizations.urls')),
     path('org/<slug:organization_slug>/', include('dojo.urls')),
     path('', include('accounts.urls')),
