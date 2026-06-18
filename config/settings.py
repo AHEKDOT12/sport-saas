@@ -10,26 +10,75 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+
+    if value is None:
+        return default
+
+    return value.lower() in {'1', 'true', 'yes', 'on'}
+
+
+def env_list(name, default):
+    value = os.environ.get(name)
+
+    if not value:
+        return default
+
+    return [item.strip() for item in value.split(',') if item.strip()]
+
+
+def database_config():
+    database_url = os.environ.get('DATABASE_URL')
+
+    if not database_url:
+        return {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': os.environ.get(
+                'SQLITE_DATABASE_PATH',
+                BASE_DIR / 'db.sqlite3',
+            ),
+        }
+
+    parsed = urlparse(database_url)
+
+    if parsed.scheme not in {'postgres', 'postgresql'}:
+        raise ValueError('Only PostgreSQL DATABASE_URL values are supported.')
+
+    return {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': parsed.path.lstrip('/'),
+        'USER': parsed.username or '',
+        'PASSWORD': parsed.password or '',
+        'HOST': parsed.hostname or '',
+        'PORT': str(parsed.port or ''),
+    }
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-3$lf24^*-2#y54!0c(@!o#k526ph6z=l9j+(4=ob%4a^qe@wzu'
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-3$lf24^*-2#y54!0c(@!o#k526ph6z=l9j+(4=ob%4a^qe@wzu',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_bool('DJANGO_DEBUG', True)
 
-ALLOWED_HOSTS = [
-    '127.0.0.1',
-    'localhost',
-    '111.88.242.221',
-]
+ALLOWED_HOSTS = env_list(
+    'DJANGO_ALLOWED_HOSTS',
+    ['127.0.0.1', 'localhost', '111.88.242.221'],
+)
 
 # Application definition
 
@@ -81,12 +130,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
-}
+DATABASES = {'default': database_config()}
 
 
 # Password validation
@@ -111,9 +155,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = os.environ.get('DJANGO_LANGUAGE_CODE', 'en-us')
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'UTC')
 
 USE_I18N = True
 
@@ -150,4 +194,38 @@ REST_FRAMEWORK = {
     ),
     'PAGE_SIZE': 20,
     'DEFAULT_SCHEMA_CLASS': 'rest_framework.schemas.openapi.AutoSchema',
+}
+
+CELERY_BROKER_URL = os.environ.get(
+    'CELERY_BROKER_URL',
+    'redis://localhost:6379/0',
+)
+CELERY_RESULT_BACKEND = os.environ.get(
+    'CELERY_RESULT_BACKEND',
+    CELERY_BROKER_URL,
+)
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = int(os.environ.get('CELERY_TASK_TIME_LIMIT', '1800'))
+CELERY_BEAT_SCHEDULE = {
+    'calculate-daily-activity-features': {
+        'task': 'activity_detection.calculate_daily_activity_features',
+        'schedule': 60 * 60 * 24,
+    },
+    'generate-activity-alerts': {
+        'task': 'activity_detection.generate_activity_alerts',
+        'schedule': 60 * 60 * 24,
+    },
+    'close-stale-activity-alerts': {
+        'task': 'activity_detection.close_stale_activity_alerts',
+        'schedule': 60 * 60 * 24,
+    },
+    'send-activity-notifications': {
+        'task': 'activity_detection.send_activity_notifications',
+        'schedule': 60 * 60 * 24,
+    },
+    'build-aggregated-activity-analytics': {
+        'task': 'activity_detection.build_aggregated_activity_analytics',
+        'schedule': 60 * 60 * 24,
+    },
 }

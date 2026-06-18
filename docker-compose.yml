@@ -1,0 +1,86 @@
+x-app-environment: &app-environment
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+  DJANGO_LANGUAGE_CODE: ${DJANGO_LANGUAGE_CODE:-ru}
+  DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-Europe/Warsaw}
+  DATABASE_URL: ${DATABASE_URL:-postgresql://sportskill:sportskill@db:5432/sportskill}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+  CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-1800}
+
+services:
+  web:
+    build: .
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment: *app-environment
+    ports:
+      - "8000:8000"
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sportskill
+      POSTGRES_USER: sportskill
+      POSTGRES_PASSWORD: sportskill
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sportskill -d sportskill"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  celery-worker:
+    build: .
+    command: celery -A config worker --loglevel=info
+    env_file:
+      - path: .env
+        required: false
+    environment: *app-environment
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      web:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  celery-beat:
+    build: .
+    command: celery -A config beat --loglevel=info
+    env_file:
+      - path: .env
+        required: false
+    environment: *app-environment
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      web:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  media_data:

@@ -33,6 +33,11 @@ from .models import ActivityAlert
 from .dataset import DATASET_FIELDS, export_activity_dataset
 from .demo_data import DEMO_PREFIX
 from .services import Period, analyze_athlete, calculate_athlete_metrics
+from .tasks import (
+    build_aggregated_activity_analytics_task,
+    calculate_daily_activity_features_task,
+    close_stale_activity_alerts_task,
+)
 from ml.model_registry import load_model
 from ml.predictor import ActivityRiskPredictor
 from ml.train import train_activity_model
@@ -563,3 +568,52 @@ class ActivityMlPredictorTests(ActivityDetectionTestCase):
         self.assertIn('features', result['metadata'])
         self.assertIn('metrics', result['metadata'])
         self.assertIsNotNone(loaded)
+
+
+class ActivityBackgroundTaskTests(ActivityDetectionTestCase):
+    def test_feature_and_analytics_tasks_run_synchronously(self):
+        athlete = self.create_athlete('task-athlete')
+        self.create_session_with_attendance(
+            athlete,
+            5,
+            Attendance.STATUS_PRESENT,
+        )
+        self.create_points(athlete, 5, 15)
+
+        features = calculate_daily_activity_features_task.run(
+            self.organization.slug,
+        )
+        analytics = build_aggregated_activity_analytics_task.run(
+            self.organization.slug,
+        )
+
+        self.assertEqual(features['calculated'], 1)
+        self.assertEqual(analytics['organizations'], 1)
+        self.assertEqual(
+            analytics['analytics'][0]['organization'],
+            self.organization.slug,
+        )
+
+    def test_close_stale_alerts_task_resolves_old_alert(self):
+        athlete = self.create_athlete('stale-alert-athlete')
+        alert = ActivityAlert.objects.create(
+            organization=self.organization,
+            athlete=athlete,
+            group=self.group,
+            sport=self.sport,
+            risk_level=ActivityAlert.RISK_MEDIUM,
+            title='Old alert',
+            explanation='Old alert',
+        )
+        ActivityAlert.objects.filter(id=alert.id).update(
+            created_at=timezone.now() - timedelta(days=45),
+        )
+
+        result = close_stale_activity_alerts_task.run(
+            self.organization.slug,
+            days=30,
+        )
+
+        alert.refresh_from_db()
+        self.assertEqual(result['closed'], 1)
+        self.assertEqual(alert.status, ActivityAlert.STATUS_RESOLVED)

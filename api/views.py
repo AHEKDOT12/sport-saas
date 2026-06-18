@@ -17,7 +17,7 @@ from dojo.models import (
     StudentAchievement,
     TrainingSession,
 )
-from organizations.models import Organization, OrganizationMember
+from organizations.models import OrganizationMember
 
 from .permissions import OrganizationWritePermission
 from .serializers import (

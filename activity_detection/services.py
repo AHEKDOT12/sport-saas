@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from django.db.models import Q, Sum
+from django.core.mail import send_mail
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from dojo.models import (
@@ -483,3 +484,128 @@ def generate_alerts_for_all_organizations(now=None):
         alerts.extend(generate_activity_alerts(organization, now=now))
 
     return alerts
+
+
+def calculate_daily_activity_features(organization=None, now=None):
+    calculated = []
+
+    for athlete in get_active_athletes_queryset(organization):
+        metrics = calculate_athlete_metrics(athlete, now=now)
+        calculated.append(
+            {
+                'athlete_id': athlete.id,
+                'organization_id': athlete.organization_id,
+                'metrics': metrics,
+            }
+        )
+
+    return calculated
+
+
+def close_stale_activity_alerts(organization=None, days=30, now=None):
+    now = now or timezone.now()
+    cutoff = now - timedelta(days=days)
+    queryset = ActivityAlert.objects.filter(
+        status=ActivityAlert.STATUS_OPEN,
+        created_at__lt=cutoff,
+    ).select_related('organization', 'athlete')
+
+    if organization is not None:
+        queryset = queryset.filter(organization=organization)
+
+    closed = []
+
+    for alert in queryset:
+        alert.resolve(
+            None,
+            reason='Closed automatically because the alert is stale.',
+        )
+        closed.append(alert)
+
+    return closed
+
+
+def build_aggregated_activity_analytics(organization=None):
+    organizations = Organization.objects.filter(is_active=True)
+
+    if organization is not None:
+        organizations = organizations.filter(id=organization.id)
+
+    analytics = []
+
+    for current_organization in organizations:
+        athletes = Student.objects.filter(
+            organization=current_organization,
+            status=Student.STATUS_ACTIVE,
+        )
+        sessions = TrainingSession.objects.filter(
+            organization=current_organization,
+        )
+        alerts = ActivityAlert.objects.filter(organization=current_organization)
+
+        analytics.append(
+            {
+                'organization': current_organization.slug,
+                'athletes': athletes.count(),
+                'sessions': sessions.count(),
+                'points_total': (
+                    PointEvent.objects
+                    .filter(organization=current_organization)
+                    .aggregate(total=Sum('points'))['total']
+                    or 0
+                ),
+                'attendance': {
+                    row['status']: row['count']
+                    for row in Attendance.objects
+                    .filter(session__organization=current_organization)
+                    .values('status')
+                    .annotate(count=Count('id'))
+                },
+                'activity_alerts': {
+                    row['risk_level']: row['count']
+                    for row in alerts
+                    .values('risk_level')
+                    .annotate(count=Count('id'))
+                },
+            }
+        )
+
+    return analytics
+
+
+def send_activity_notifications(organization=None):
+    organizations = Organization.objects.filter(is_active=True).select_related(
+        'owner',
+    )
+
+    if organization is not None:
+        organizations = organizations.filter(id=organization.id)
+
+    sent = 0
+
+    for current_organization in organizations:
+        owner_email = current_organization.owner.email
+
+        if not owner_email:
+            continue
+
+        open_count = ActivityAlert.objects.filter(
+            organization=current_organization,
+            status=ActivityAlert.STATUS_OPEN,
+        ).count()
+
+        if open_count == 0:
+            continue
+
+        sent += send_mail(
+            subject='SportSkill activity alerts summary',
+            message=(
+                f'{current_organization.name}: '
+                f'{open_count} open activity alert(s).'
+            ),
+            from_email=None,
+            recipient_list=[owner_email],
+            fail_silently=False,
+        )
+
+    return sent

@@ -501,4 +501,54 @@ Cron-задача:
 Проект находится на стадии рабочего MVP.
 
 Основной функционал готов и уже используется тренером в реальной спортивной секции.
+# SportSkill SaaS Runtime
 
+This repository now supports local SQLite development, Docker-based demo runs, a minimal tenant-scoped REST API and Celery background jobs.
+
+Local SQLite:
+
+```powershell
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
+```
+
+Docker demo:
+
+```powershell
+copy .env.example .env
+docker compose up --build
+```
+
+Useful commands:
+
+```powershell
+python manage.py generate_demo_data
+python manage.py calculate_activity_features
+python manage.py generate_activity_alerts
+python manage.py close_stale_activity_alerts
+python manage.py aggregate_activity_analytics
+python manage.py train_activity_model
+```
+
+API:
+
+- `/api/v1/organizations/`
+- `/api/v1/groups/`
+- `/api/v1/athletes/`
+- `/api/v1/sessions/`
+- `/api/v1/attendance/`
+- `/api/v1/point-events/`
+- `/api/v1/achievements/`
+- `/api/v1/activity-alerts/`
+- `/api/v1/analytics/`
+- `/api/v1/schema/`
+
+More documentation:
+
+- `docs/architecture.md`
+- `docs/multitenancy.md`
+- `docs/activity-detection.md`
+- `docs/data-model.md`
+- `docs/deployment.md`
+- `docs/research.md`

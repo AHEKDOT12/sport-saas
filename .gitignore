@@ -5,6 +5,11 @@ db.sqlite3
 staticfiles/
 activity_models/
 .env
+.env.local
+.ruff_cache/
+.pytest_cache/
 .DS_Store
 .idea/
 .vscode/
+media/
+celerybeat-schedule
