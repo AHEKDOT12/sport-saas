@@ -552,3 +552,4 @@ More documentation:
 - `docs/data-model.md`
 - `docs/deployment.md`
 - `docs/research.md`
+- `docs/demo-local.md`
